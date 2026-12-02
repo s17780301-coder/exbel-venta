@@ -13,7 +13,7 @@ import 'texto.dart';
 class AppDb {
   AppDb._();
 
-  static const version = 8;
+  static const version = 9;
 
   /// Carpeta de datos de exBel venta (base, respaldos, logotipo).
   static Future<Directory> carpeta() async {
@@ -83,6 +83,11 @@ class AppDb {
           }
           if (antes < 8) {
             for (final sql in migracionV8) {
+              await db.execute(sql);
+            }
+          }
+          if (antes < 9) {
+            for (final sql in migracionV9) {
               await db.execute(sql);
             }
           }
@@ -311,6 +316,14 @@ const migracionV7 = <String>[
 /// quedan con acceso total, como pidió el dueño.
 const migracionV8 = <String>[
   "UPDATE cajeros SET administrador = 1, sincronizado = 0 WHERE activo = 1",
+];
+
+/// Códigos de barras con caracteres invisibles (de importaciones): el lector
+/// no los encontraba hasta volver a escribirlos a mano.
+const codigoLimpioSql = "TRIM(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(codigo, char(9), ''), "
+    "char(10), ''), char(13), ''), char(160), ' '), char(65279), ''), char(8203), ''), char(0), ''))";
+const migracionV9 = <String>[
+  "UPDATE productos SET codigo = $codigoLimpioSql, sincronizado = 0 WHERE codigo <> $codigoLimpioSql",
 ];
 
 /// Actualiza la fila si existe; si no, la inserta.

@@ -10,3 +10,11 @@ String sinAcentos(String s) {
 
 /// Lo que se guarda en productos.busqueda.
 String textoBusqueda(String descripcion, String codigo) => sinAcentos('$descripcion $codigo');
+
+/// Código de barras limpio: sin espacios al principio o al final ni
+/// caracteres invisibles (tabulador, saltos de línea, espacio duro, marcas de
+/// ancho cero) que a veces vienen al importar o copiar códigos.
+String limpiarCodigo(String s) => s
+    .replaceAll('\u00A0', ' ')
+    .replaceAll(RegExp(r'[\u0000-\u001F\u007F\u200B-\u200D\u2060\uFEFF]'), '')
+    .trim();

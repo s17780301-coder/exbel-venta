@@ -62,11 +62,30 @@ class ProductosRepo {
 
   /// Busca por código exacto (lector de código de barras).
   Future<Producto?> porCodigo(String codigo) async {
-    codigo = codigo.trim();
+    codigo = limpiarCodigo(codigo);
     if (codigo.isEmpty) return null;
-    final f = await db.rawQuery(
+    var f = await db.rawQuery(
         '$_selectProducto WHERE p.activo = 1 AND p.codigo = ? COLLATE NOCASE LIMIT 1', [codigo]);
-    return f.isEmpty ? null : Producto.desdeMapa(f.first);
+    if (f.isNotEmpty) return Producto.desdeMapa(f.first);
+    // Respaldos por si el código guardado no quedó idéntico al que manda el
+    // lector (solo si hay un único producto que coincida):
+    // 1) caracteres invisibles o espacios guardados con el código;
+    final limpio = codigoLimpioSql.replaceAll('codigo', 'p.codigo');
+    f = await db.rawQuery('$_selectProducto WHERE p.activo = 1 AND $limpio = ? COLLATE NOCASE LIMIT 2', [codigo]);
+    if (f.length == 1) return Producto.desdeMapa(f.first);
+    if (!RegExp(r'^\d{6,}$').hasMatch(codigo)) return null;
+    // 2) ceros a la izquierda (UPC de 12 dígitos contra EAN de 13);
+    final sinCeros = codigo.replaceFirst(RegExp(r'^0+'), '');
+    f = await db.rawQuery(
+        "$_selectProducto WHERE p.activo = 1 AND p.codigo GLOB '[0-9]*' AND LTRIM($limpio, '0') = ? LIMIT 2", [sinCeros]);
+    if (f.length == 1) return Producto.desdeMapa(f.first);
+    // 3) código guardado sin el último dígito (dígito verificador), solo en
+    //    códigos de barras de verdad (8 dígitos o más).
+    if (codigo.length < 8) return null;
+    f = await db.rawQuery(
+        '$_selectProducto WHERE p.activo = 1 AND LENGTH($limpio) >= 7 AND $limpio = ? LIMIT 2', [codigo.substring(0, codigo.length - 1)]);
+    if (f.length == 1) return Producto.desdeMapa(f.first);
+    return null;
   }
 
   /// Búsqueda inteligente: sin importar acentos ni mayúsculas, todas las
@@ -118,9 +137,9 @@ class ProductosRepo {
   Future<Producto> guardar(Producto p, {double existenciaInicial = 0, String? cajeroId}) async {
     if (p.descripcion.trim().isEmpty) throw const ErrorNegocio('Escribe la descripción del producto.');
     if (p.precioCentavos <= 0 && !p.esKit) throw const ErrorNegocio('Escribe el precio de venta.');
-    if (p.codigo.trim().isNotEmpty) {
+    if (limpiarCodigo(p.codigo).isNotEmpty) {
       final rep = await db.query('productos',
-          where: 'TRIM(codigo) = ? COLLATE NOCASE AND activo = 1 AND id <> ?', whereArgs: [p.codigo.trim(), p.id]);
+          where: '$codigoLimpioSql = ? COLLATE NOCASE AND activo = 1 AND id <> ?', whereArgs: [limpiarCodigo(p.codigo), p.id]);
       if (rep.isNotEmpty) {
         throw ErrorNegocio('El código ${p.codigo} ya es de "${rep.first['descripcion']}".');
       }
@@ -131,7 +150,8 @@ class ProductosRepo {
     final nuevo = (await db.query('productos', where: 'id = ?', whereArgs: [p.id])).isEmpty;
     await db.transaction((tx) async {
       final m = p.aMapa();
-      m['busqueda'] = textoBusqueda(p.descripcion, p.codigo);
+      m['codigo'] = limpiarCodigo(p.codigo);
+      m['busqueda'] = textoBusqueda(p.descripcion, m['codigo']! as String);
       if (nuevo) m['existencia'] = 0.0;
       await guardarFila(tx, 'productos', m);
       if (nuevo && existenciaInicial != 0) {
@@ -150,10 +170,11 @@ class ProductosRepo {
   /// Otro producto activo con el mismo código (sin importar espacios ni
   /// mayúsculas). [excepto]: el que se está editando.
   Future<Producto?> conCodigo(String codigo, {String? excepto}) async {
-    codigo = codigo.trim();
+    codigo = limpiarCodigo(codigo);
     if (codigo.isEmpty) return null;
+    final limpio = codigoLimpioSql.replaceAll('codigo', 'p.codigo');
     final f = await db.rawQuery(
-        '$_selectProducto WHERE p.activo = 1 AND TRIM(p.codigo) = ? COLLATE NOCASE AND p.id <> ? LIMIT 1', [codigo, excepto ?? '']);
+        '$_selectProducto WHERE p.activo = 1 AND $limpio = ? COLLATE NOCASE AND p.id <> ? LIMIT 1', [codigo, excepto ?? '']);
     return f.isEmpty ? null : Producto.desdeMapa(f.first);
   }
 
