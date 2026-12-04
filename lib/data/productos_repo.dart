@@ -336,7 +336,12 @@ class ProductosRepo {
   /// Entrada de mercancía. Actualiza el costo (último o promedio) y, si se
   /// indica, el precio de venta.
   Future<void> agregarInventario(String productoId, double cantidad,
-      {int? costoCentavos, int? nuevoPrecioCentavos, bool costoPromedio = false, String? cajeroId}) async {
+      {int? costoCentavos,
+      int? nuevoPrecioCentavos,
+      int? nuevoMayoreoCentavos,
+      double? nuevoMayoreoDesde,
+      bool costoPromedio = false,
+      String? cajeroId}) async {
     if (cantidad <= 0) throw const ErrorNegocio('La cantidad debe ser mayor a cero.');
     await db.transaction((tx) async {
       final f = await tx.query('productos', where: 'id = ?', whereArgs: [productoId]);
@@ -353,6 +358,9 @@ class ProductosRepo {
             : costoCentavos;
       }
       if (nuevoPrecioCentavos != null && nuevoPrecioCentavos > 0) cambios['precio_centavos'] = nuevoPrecioCentavos;
+      // Mayoreo: 0 lo quita.
+      if (nuevoMayoreoCentavos != null && nuevoMayoreoCentavos >= 0) cambios['mayoreo_centavos'] = nuevoMayoreoCentavos;
+      if (nuevoMayoreoDesde != null && nuevoMayoreoDesde >= 0) cambios['mayoreo_desde'] = nuevoMayoreoDesde;
       if (cambios.isNotEmpty) {
         await tx.update('productos', {...cambios, 'actualizado': ahoraUtc(), 'sincronizado': 0},
             where: 'id = ?', whereArgs: [productoId]);

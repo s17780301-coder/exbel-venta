@@ -159,6 +159,8 @@ class _MovimientoState extends State<_Movimiento> {
   final _cant = TextEditingController();
   final _costo = TextEditingController();
   final _precio = TextEditingController();
+  final _mayoreo = TextEditingController();
+  final _desde = TextEditingController();
   final _motivo = TextEditingController();
   final _focoCodigo = FocusNode();
   Producto? _p;
@@ -178,6 +180,8 @@ class _MovimientoState extends State<_Movimiento> {
       _cant.text = widget.tipo == 'Ajuste' ? formatoCantidad(p.existencia) : '';
       _costo.text = (p.costoCentavos / 100).toStringAsFixed(2);
       _precio.text = (p.precioCentavos / 100).toStringAsFixed(2);
+      _mayoreo.text = p.mayoreoCentavos > 0 ? (p.mayoreoCentavos / 100).toStringAsFixed(2) : '';
+      _desde.text = p.mayoreoDesde > 0 ? formatoCantidad(p.mayoreoDesde) : '';
     });
   }
 
@@ -194,7 +198,7 @@ class _MovimientoState extends State<_Movimiento> {
   @override
   void dispose() {
     if (elegirEnInventario == _ponerProducto) elegirEnInventario = null;
-    for (final c in [_codigo, _cant, _costo, _precio, _motivo]) {
+    for (final c in [_codigo, _cant, _costo, _precio, _mayoreo, _desde, _motivo]) {
       c.dispose();
     }
     _focoCodigo.dispose();
@@ -211,6 +215,8 @@ class _MovimientoState extends State<_Movimiento> {
       _cant.text = widget.tipo == 'Ajuste' && p != null ? formatoCantidad(p.existencia) : '';
       _costo.text = p == null ? '' : (p.costoCentavos / 100).toStringAsFixed(2);
       _precio.text = p == null ? '' : (p.precioCentavos / 100).toStringAsFixed(2);
+      _mayoreo.text = p == null || p.mayoreoCentavos <= 0 ? '' : (p.mayoreoCentavos / 100).toStringAsFixed(2);
+      _desde.text = p == null || p.mayoreoDesde <= 0 ? '' : formatoCantidad(p.mayoreoDesde);
     });
   }
 
@@ -225,9 +231,13 @@ class _MovimientoState extends State<_Movimiento> {
       switch (widget.tipo) {
         case 'Entrada':
           final precio = leerPesos(_precio.text);
+          final mayoreo = _mayoreo.text.trim().isEmpty ? 0 : leerPesos(_mayoreo.text);
+          final desde = _desde.text.trim().isEmpty ? 0.0 : leerCantidad(_desde.text);
           await repos.productos.agregarInventario(p.id, c,
               costoCentavos: leerPesos(_costo.text),
               nuevoPrecioCentavos: precio != p.precioCentavos ? precio : null,
+              nuevoMayoreoCentavos: mayoreo != null && mayoreo != p.mayoreoCentavos ? mayoreo : null,
+              nuevoMayoreoDesde: desde != null && desde != p.mayoreoDesde ? desde : null,
               costoPromedio: repos.ajustes.si(Ajuste.costoPromedio),
               cajeroId: cajero);
         case 'Ajuste':
@@ -306,6 +316,10 @@ class _MovimientoState extends State<_Movimiento> {
                 Expanded(child: CampoNumero(controller: _costo, etiqueta: 'Costo por unidad')),
                 const SizedBox(width: 12),
                 Expanded(child: CampoNumero(controller: _precio, etiqueta: 'Precio de venta (cámbialo si subió)')),
+                const SizedBox(width: 12),
+                Expanded(child: CampoNumero(controller: _mayoreo, etiqueta: 'Precio de mayoreo (vacío = sin)')),
+                const SizedBox(width: 12),
+                SizedBox(width: 130, child: CampoNumero(controller: _desde, etiqueta: 'Mayoreo desde')),
               ] else
                 Expanded(
                   flex: 2,
