@@ -109,6 +109,12 @@ class CajaRepo {
     });
   }
 
+  /// Cancela una entrada o salida de efectivo (deja de contar en la caja).
+  Future<void> cancelarMovimiento(String id) async {
+    await db.update('movimientos_caja', {'cancelado': 1, 'actualizado': ahoraLocal(), 'sincronizado': 0},
+        where: 'id = ? AND cancelado = 0', whereArgs: [id]);
+  }
+
   Future<List<MovimientoCaja>> movimientosCaja(List<String> turnoIds) async {
     if (turnoIds.isEmpty) return [];
     final f = await db.query('movimientos_caja',

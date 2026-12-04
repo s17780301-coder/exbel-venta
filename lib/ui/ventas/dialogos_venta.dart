@@ -507,17 +507,44 @@ class _MovCajaState extends State<_MovCaja> {
 
   /// Efectivo que hay en la caja ahora (lo que se espera en el corte).
   int? _enCaja;
+  List<MovimientoCaja> _movs = [];
 
   @override
   void initState() {
     super.initState();
     _monto.addListener(() => setState(() {}));
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
     final t = sesion.turno;
-    if (t != null) {
-      repos.caja.corteTurno(t.id).then((c) {
-        if (mounted) setState(() => _enCaja = c.esperadoCentavos);
-      }).catchError((_) {});
+    if (t == null) return;
+    try {
+      final c = await repos.caja.corteTurno(t.id);
+      final m = await repos.caja.movimientosCaja([t.id]);
+      if (mounted) {
+        setState(() {
+          _enCaja = c.esperadoCentavos;
+          _movs = m;
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// Cancela una entrada o salida ya guardada (pide confirmación).
+  Future<void> _cancelar(MovimientoCaja m) async {
+    final entrada = m.tipo == 'entrada';
+    if (!await confirmar(context, entrada ? 'Cancelar entrada' : 'Cancelar salida',
+        '¿Cancelar ${entrada ? 'la entrada' : 'la salida'} de ${formatoPesos(m.montoCentavos)}'
+        '${m.concepto.isEmpty ? '' : ' (${m.concepto})'}? Ya no contará en la caja.',
+        si: 'Cancelar ${entrada ? 'entrada' : 'salida'}', peligro: true)) {
+      return;
     }
+    if (!mounted || !await autorizar(context, Permiso.cancelar) || !mounted) return;
+    await repos.caja.cancelarMovimiento(m.id);
+    avisarCambio();
+    await _cargar();
+    if (mounted) aviso(context, '${entrada ? 'Entrada' : 'Salida'} cancelada.');
   }
 
   @override
@@ -582,25 +609,35 @@ class _MovCajaState extends State<_MovCaja> {
           ),
           const SizedBox(height: 16),
           Text(entrada ? 'Entradas de este turno' : 'Salidas de este turno', style: const TextStyle(fontWeight: FontWeight.w700)),
-          FutureBuilder<List<MovimientoCaja>>(
-            future: sesion.turno == null ? Future.value(<MovimientoCaja>[]) : repos.caja.movimientosCaja([sesion.turno!.id]),
-            builder: (_, s) {
-              final l = (s.data ?? []).where((m) => m.tipo == widget.tipo && !m.cancelado).toList();
-              if (l.isEmpty) return const Padding(padding: EdgeInsets.all(8), child: Text('- Ninguna -', style: TextStyle(color: ExColor.texto2)));
-              return ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 200),
-                child: ListView(shrinkWrap: true, children: [
-                  for (final m in l)
-                    ListTile(
-                      dense: true,
-                      title: Text(m.concepto.isEmpty ? '(sin concepto)' : m.concepto),
-                      subtitle: Text(formatoFechaHora(m.fecha)),
-                      trailing: Text(formatoPesos(m.montoCentavos), style: ExTexto.mono(14)),
-                    ),
-                ]),
-              );
-            },
-          ),
+          Builder(builder: (_) {
+            final l = _movs.where((m) => m.tipo == widget.tipo).toList();
+            if (l.isEmpty) return const Padding(padding: EdgeInsets.all(8), child: Text('- Ninguna -', style: TextStyle(color: ExColor.texto2)));
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: ListView(shrinkWrap: true, children: [
+                for (final m in l)
+                  ListTile(
+                    dense: true,
+                    title: Text(m.concepto.isEmpty ? '(sin concepto)' : m.concepto,
+                        style: m.cancelado ? const TextStyle(decoration: TextDecoration.lineThrough, color: ExColor.texto2) : null),
+                    subtitle: Text('${formatoFechaHora(m.fecha)}${m.cancelado ? ' · CANCELADA' : ''}'),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(formatoPesos(m.montoCentavos),
+                          style: ExTexto.mono(14, color: m.cancelado ? ExColor.texto2 : null)),
+                      const SizedBox(width: 6),
+                      if (!m.cancelado)
+                        IconButton(
+                          tooltip: 'Cancelar ${widget.tipo}',
+                          icon: const Icon(Icons.cancel_outlined, color: ExColor.rojo),
+                          onPressed: () => _cancelar(m),
+                        )
+                      else
+                        const SizedBox(width: 40),
+                    ]),
+                  ),
+              ]),
+            );
+          }),
         ]),
       ),
       actions: [
