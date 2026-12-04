@@ -9,14 +9,23 @@ import '../models/modelos.dart';
 /// Un renglón del estado de cuenta.
 class MovimientoCuenta {
   MovimientoCuenta({required this.fecha, required this.concepto, required this.cargoCentavos,
-      required this.abonoCentavos, this.ventaId, this.abonoId, this.cancelado = false});
+      required this.abonoCentavos, this.ventaId, this.abonoId, this.cancelado = false,
+      this.tipo = 'venta', this.folio, this.cajero, this.descripcion = ''});
   final DateTime fecha;
   final String concepto;
   final int cargoCentavos;
   final int abonoCentavos;
   final String? ventaId;
   final String? abonoId;
+
+  /// Venta cancelada o abono cancelado: se muestra tachado.
   final bool cancelado;
+
+  /// 'venta', 'abono', 'devolucion' o 'saldo' (saldo anterior).
+  final String tipo;
+  final int? folio;
+  final String? cajero;
+  final String descripcion;
   int saldoCentavos = 0;
 }
 
@@ -142,38 +151,60 @@ class ClientesRepo {
       movs.add(MovimientoCuenta(
         fecha: DateTime.tryParse((cl.first['saldo_anterior_fecha'] as String?) ?? '') ?? DateTime(2000),
         concepto: 'Saldo anterior',
+        tipo: 'saldo',
+        descripcion: 'Saldo anterior',
         cargoCentavos: cl.first['saldo_anterior_centavos'] as int,
         abonoCentavos: 0,
       ));
     }
-    for (final v in await db.query('ventas',
-        where: 'cliente_id = ? AND credito_centavos > 0', whereArgs: [clienteId])) {
+    for (final v in await db.rawQuery('''
+        SELECT v.*, c.nombre AS cajero_nombre FROM ventas v LEFT JOIN cajeros c ON c.id = v.cajero_id
+        WHERE v.cliente_id = ? AND v.credito_centavos > 0''', [clienteId])) {
       movs.add(MovimientoCuenta(
         fecha: DateTime.parse(v['fecha'] as String),
         concepto: 'Venta folio ${v['folio']}',
+        tipo: 'venta',
+        folio: v['folio'] as int,
+        cajero: v['cajero_nombre'] as String?,
+        descripcion: (v['notas'] as String?) ?? '',
+        cancelado: v['estado'] == 'cancelada',
         cargoCentavos: v['credito_centavos'] as int,
         abonoCentavos: 0,
         ventaId: v['id'] as String,
       ));
     }
     for (final d in await db.rawQuery('''
-        SELECT d.*, v.folio FROM devoluciones d JOIN ventas v ON v.id = d.venta_id
+        SELECT d.*, v.folio, v.estado, c.nombre AS cajero_nombre
+        FROM devoluciones d JOIN ventas v ON v.id = d.venta_id
+        LEFT JOIN turnos t ON t.id = d.turno_id LEFT JOIN cajeros c ON c.id = t.cajero_id
         WHERE v.cliente_id = ? AND d.credito_centavos > 0''', [clienteId])) {
+      final cancelacion = d['estado'] == 'cancelada' && (d['descripcion'] as String).startsWith('Cancel');
       movs.add(MovimientoCuenta(
         fecha: DateTime.parse(d['fecha'] as String),
         concepto: 'Devolución folio ${d['folio']}',
+        tipo: 'devolucion',
+        folio: d['folio'] as int,
+        cajero: d['cajero_nombre'] as String?,
+        descripcion: cancelacion ? 'Cancelación de venta folio #${d['folio']}' : 'Devolución de venta folio #${d['folio']}',
         cargoCentavos: 0,
         abonoCentavos: d['credito_centavos'] as int,
         ventaId: d['venta_id'] as String,
       ));
     }
-    for (final a in await db.query('abonos', where: 'cliente_id = ?', whereArgs: [clienteId])) {
+    for (final a in await db.rawQuery('''
+        SELECT a.*, c.nombre AS cajero_nombre FROM abonos a
+        LEFT JOIN turnos t ON t.id = a.turno_id LEFT JOIN cajeros c ON c.id = t.cajero_id
+        WHERE a.cliente_id = ?''', [clienteId])) {
       final cancelado = a['cancelado'] == 1;
       movs.add(MovimientoCuenta(
         fecha: DateTime.parse(a['fecha'] as String),
         concepto: 'Abono (${a['forma_pago']})${cancelado ? ' — cancelado' : ''}',
+        tipo: 'abono',
+        cajero: a['cajero_nombre'] as String?,
+        descripcion: 'Abono en ${a['forma_pago']}',
+        // El abono cancelado se muestra (tachado) pero no cuenta.
         cargoCentavos: 0,
-        abonoCentavos: cancelado ? 0 : a['monto_centavos'] as int,
+        abonoCentavos: a['monto_centavos'] as int,
         abonoId: a['id'] as String,
         cancelado: cancelado,
       ));
@@ -181,7 +212,7 @@ class ClientesRepo {
     movs.sort((a, b) => a.fecha.compareTo(b.fecha));
     var saldo = 0;
     for (final m in movs) {
-      saldo += m.cargoCentavos - m.abonoCentavos;
+      if (!(m.tipo == 'abono' && m.cancelado)) saldo += m.cargoCentavos - m.abonoCentavos;
       m.saldoCentavos = saldo;
     }
     return movs;
@@ -193,7 +224,7 @@ class ClientesRepo {
     final c = await porId(clienteId);
     if (c == null || c.saldoCentavos <= 0) return null;
     final cuenta = await estadoDeCuenta(clienteId);
-    var pagado = cuenta.fold<int>(0, (s, m) => s + m.abonoCentavos);
+    var pagado = cuenta.where((m) => !(m.tipo == 'abono' && m.cancelado)).fold<int>(0, (s, m) => s + m.abonoCentavos);
     for (final m in cuenta.where((m) => m.cargoCentavos > 0)) {
       if (pagado >= m.cargoCentavos) {
         pagado -= m.cargoCentavos;

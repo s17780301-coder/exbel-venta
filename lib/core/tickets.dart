@@ -192,6 +192,30 @@ Future<Uint8List> ticketCorte(Corte c, {int? contadoCentavos, int? fondoSiguient
   return doc.save();
 }
 
+/// Estado de cuenta de un cliente. [movs]: (fecha, concepto, monto con
+/// signo, saldo, cancelado).
+Future<Uint8List> ticketEstadoCuenta(Cliente c, List<(DateTime, String, int, int, bool)> movs) async {
+  final doc = pw.Document();
+  doc.addPage(pw.Page(
+    pageFormat: formatoTicket(),
+    build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+      ..._encabezado(),
+      _linea(),
+      pw.Text('ESTADO DE CUENTA', textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+      _fila('Fecha', formatoFechaHora(DateTime.now())),
+      _fila('Cliente', c.nombre),
+      _linea(),
+      for (final m in movs) ...[
+        pw.Text(t('${formatoFechaHora(m.$1)}  ${m.$2}${m.$5 ? ' (CANCELADO)' : ''}'), style: const pw.TextStyle(fontSize: 7.5)),
+        _fila('  ${m.$3 >= 0 ? '+' : '-'}${formatoPesos(m.$3.abs())}', 'Saldo ${formatoPesos(m.$4)}'),
+      ],
+      _linea(),
+      _fila('SALDO ACTUAL', formatoPesos(c.saldoCentavos), negrita: true, tamano: 10),
+    ]),
+  ));
+  return doc.save();
+}
+
 /// Comprobante de abono.
 Future<Uint8List> ticketAbono(Cliente c, int montoCentavos, int saldoCentavos) async {
   final doc = pw.Document();
