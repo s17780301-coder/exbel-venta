@@ -46,10 +46,7 @@ const configsComunes = <(int, String, String)>[
 /// Ejemplos: "  0.250kg", "ST,GS,+  1.235kg", "\x0200250\r", "W: 0,500 kg".
 double? leerPesoTexto(String t) {
   final s = t.replaceAll(',', '.');
-  var conPunto = RegExp(r'-?\d+\.\d+').allMatches(s).toList();
-  // Con varias lecturas juntas, la última puede venir cortada ("0.1" de
-  // "0.136kg"): se usa la última que sí terminó (le sigue algo más).
-  if (conPunto.length > 1 && conPunto.last.end == s.length) conPunto = conPunto.sublist(0, conPunto.length - 1);
+  final conPunto = RegExp(r'-?\d+\.\d+').allMatches(s).toList();
   if (conPunto.isNotEmpty) {
     var v = double.tryParse(conPunto.last.group(0)!);
     if (v == null) return null;
@@ -133,10 +130,8 @@ while ($true) {
 ''';
 
 Future<String> _rutaScript() async {
-  // Nombre por versión del guion: así nunca se reescribe un archivo que otra
-  // lectura (por ejemplo, la de antes de actualizar) pueda estar usando.
-  final f = File(p.join(Directory.systemTemp.path, 'exbel_bascula_${_script.hashCode.toRadixString(16)}.ps1'));
-  if (!await f.exists() || await f.readAsString() != _script) await f.writeAsString(_script, flush: true);
+  final f = File(p.join(Directory.systemTemp.path, 'exbel_bascula_v1.ps1'));
+  if (!await f.exists() || await f.readAsString() != _script) await f.writeAsString(_script);
   return f.path;
 }
 
@@ -205,56 +200,27 @@ class LectorBascula {
   final estado = ValueNotifier<String>('');
   Process? _proc;
   ConfigBascula? _config;
-  double? _ultimaCruda;
   int _usuarios = 0;
   Timer? _apagar;
-
-  Future<void>? _arrancando;
-  Timer? _vigia;
-  DateTime _ultimaSenal = DateTime.now();
 
   /// Empieza a leer (o sigue leyendo). Llamar a [soltar] al terminar.
   Future<void> usar(ConfigBascula c) async {
     _usuarios++;
     _apagar?.cancel();
-    // Si otra pantalla la está conectando en este momento, se espera a esa
-    // conexión en lugar de abrir una segunda lectura (que chocaba por el
-    // puerto y se quedaba en "Conectando").
-    final enCurso = _arrancando;
-    if (enCurso != null) await enCurso;
     if (_proc != null && _config.toString() == c.toString()) return;
-    final a = _iniciar(c);
-    _arrancando = a;
-    try {
-      await a;
-    } finally {
-      if (identical(_arrancando, a)) _arrancando = null;
-    }
-  }
-
-  Future<void> _iniciar(ConfigBascula c) async {
     await _detener();
     if (!Platform.isWindows || !c.valida) return;
     _config = c;
     peso.value = null;
-    _ultimaCruda = null;
     estado.value = 'Conectando con la báscula…';
-    _ultimaSenal = DateTime.now();
     try {
       final pr = await _correr(['leer', c.puerto, '${c.baudios}', c.formato, c.pedido, '$pid']);
       _proc = pr;
       pr.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((l) {
-        if (!identical(_proc, pr)) return;
-        _ultimaSenal = DateTime.now();
         if (l.startsWith('L:')) {
           final v = leerPesoTexto(l.substring(2));
           if (v != null) {
-            // Un salto se acepta cuando la báscula lo repite (dos lecturas
-            // iguales): así una lectura mal recibida no cambia el peso.
-            final antes = peso.value;
-            final repetido = _ultimaCruda != null && (v - _ultimaCruda!).abs() <= 0.002;
-            _ultimaCruda = v;
-            if (antes == null || (v - antes).abs() <= 0.002 || repetido) peso.value = v;
+            peso.value = v;
             estado.value = '';
           } else if (l.substring(2).trim().isEmpty) {
             estado.value = 'La báscula no contesta';
@@ -266,49 +232,11 @@ class LectorBascula {
               : 'No se pudo abrir ${c.puerto}';
         }
       });
-      // Errores de PowerShell: se muestran para saber qué pasa.
-      var errores = '';
-      pr.stderr.transform(utf8.decoder).listen((t) {
-        errores += t;
-        if (identical(_proc, pr) && t.trim().isNotEmpty && peso.value == null) {
-          estado.value = 'Error al leer la báscula: ${t.trim().split('\n').first}';
-        }
-      });
-      unawaited(pr.exitCode.then((codigo) {
-        if (!identical(_proc, pr)) return;
-        _proc = null;
-        // Se cerró sola: se dice por qué (para poder corregirlo) y, si se
-        // está usando, se vuelve a conectar en unos segundos.
-        final motivo = errores.trim().split('\n').where((l) => l.trim().isNotEmpty).take(2).join(' ');
-        estado.value = 'La lectura de la báscula se cerró (código $codigo)${motivo.isEmpty ? '' : ': $motivo'}';
-        if (_usuarios > 0) {
-          final cfg = _config;
-          _config = null;
-          if (cfg != null) Timer(const Duration(seconds: 6), () => _reconectar(cfg));
-        }
+      unawaited(pr.exitCode.then((_) {
+        if (identical(_proc, pr)) _proc = null;
       }));
-      // Vigía: si en 10 segundos no llega nada, se reinicia la lectura.
-      _vigia?.cancel();
-      _vigia = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (_proc == null || !identical(_proc, pr)) return;
-        if (DateTime.now().difference(_ultimaSenal) > const Duration(seconds: 10)) {
-          estado.value = 'Reconectando con la báscula…';
-          _reconectar(c);
-        }
-      });
     } catch (_) {
       estado.value = 'No se pudo iniciar la lectura de la báscula';
-    }
-  }
-
-  Future<void> _reconectar(ConfigBascula c) async {
-    if (_usuarios <= 0 || _arrancando != null) return;
-    final a = _iniciar(c);
-    _arrancando = a;
-    try {
-      await a;
-    } finally {
-      if (identical(_arrancando, a)) _arrancando = null;
     }
   }
 
@@ -321,10 +249,8 @@ class LectorBascula {
   }
 
   Future<void> _detener() async {
-    _vigia?.cancel();
-    final pr = _proc;
+    _proc?.kill();
     _proc = null;
     _config = null;
-    pr?.kill();
   }
 }

@@ -11,9 +11,4 @@ void main() {
     expect(leerPesoTexto('  1.00 lb'), 0.454);
     expect(leerPesoTexto('   '), isNull);
   });
-
-  test('con varias lecturas juntas ignora la última si llegó cortada', () {
-    expect(leerPesoTexto('  0.136kg    0.136kg    0.1'), 0.136);
-    expect(leerPesoTexto('  0.136kg    0.140kg  '), 0.14);
-  });
 }
