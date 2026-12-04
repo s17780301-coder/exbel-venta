@@ -65,7 +65,7 @@ List<pw.Widget> _encabezado() {
 }
 
 /// Ticket de venta.
-Future<Uint8List> ticketVenta(Venta v, List<LineaVendida> lineas, {bool copia = false}) async {
+Future<Uint8List> ticketVenta(Venta v, List<LineaVendida> todas, {bool copia = false}) async {
   final a = repos.ajustes;
   final doc = pw.Document();
   var iva = 0, ieps = 0;
@@ -79,7 +79,10 @@ Future<Uint8List> ticketVenta(Venta v, List<LineaVendida> lineas, {bool copia = 
     }
   }
   final pago = v.pago;
-  final piezas = lineas.fold<double>(0, (s, l) => s + l.cantidad);
+  // El redondeo se cobra pero no aparece en el ticket: el total ya sale
+  // redondeado.
+  final lineas = todas.where((l) => !l.esRedondeo).toList();
+  final piezas = lineas.fold<double>(0, (s, l) => s + l.articulos);
   doc.addPage(pw.Page(
     pageFormat: formatoTicket(),
     build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
@@ -110,7 +113,13 @@ Future<Uint8List> ticketVenta(Venta v, List<LineaVendida> lineas, {bool copia = 
       if (pago.transferenciaCentavos > 0) _fila('Transferencia', formatoPesos(pago.transferenciaCentavos)),
       if (pago.valesCentavos > 0) _fila('Vales', formatoPesos(pago.valesCentavos)),
       if (pago.dolaresCentavos > 0) _fila('Dólares (en pesos)', formatoPesos(pago.dolaresCentavos)),
-      if (pago.creditoCentavos > 0) _fila('A crédito', formatoPesos(pago.creditoCentavos), negrita: true),
+      if (pago.creditoCentavos > 0) ...[
+        _fila('A crédito', formatoPesos(pago.creditoCentavos), negrita: true),
+        // Comprobante de crédito: firma del cliente.
+        pw.SizedBox(height: 18),
+        pw.Center(child: pw.Text('______________________________', style: const pw.TextStyle(fontSize: 9))),
+        pw.Center(child: pw.Text(t('Firma ${v.clienteNombre ?? 'del cliente'}'), style: const pw.TextStyle(fontSize: 8.5))),
+      ],
       if (v.notas.isNotEmpty) ...[_linea(), pw.Text(t(v.notas), style: const pw.TextStyle(fontSize: 8.5))],
       _linea(),
       pw.Text(t(a.texto(Ajuste.ticketPie)), textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),

@@ -7,6 +7,7 @@ import '../../data/ajustes_repo.dart';
 import '../../data/repos.dart';
 import '../../models/modelos.dart';
 import '../comun/dialogos.dart';
+import '../comun/ex_ui.dart';
 import '../comun/ex_widgets.dart';
 import '../sesion.dart';
 import '../zoom.dart';
@@ -40,6 +41,9 @@ class _GranelState extends State<_Granel> {
   @override
   void initState() {
     super.initState();
+    _cant.addListener(() {
+      if (mounted) setState(() {});
+    });
     final b = _bascula;
     if (b != null) {
       _lector.peso.addListener(_nuevoPeso);
@@ -48,9 +52,27 @@ class _GranelState extends State<_Granel> {
     }
   }
 
+  /// Peso de la báscula cuando se escribió a mano.
+  double? _pesoAlEscribir;
+
+  void _aMano() {
+    if (!_siguePeso) return;
+    setState(() {
+      _siguePeso = false;
+      _pesoAlEscribir = _lector.peso.value;
+    });
+  }
+
   void _nuevoPeso() {
     final v = _lector.peso.value;
-    if (!_siguePeso || v == null || !mounted) return;
+    if (v == null || !mounted) return;
+    // Se escribió a mano, pero se puso o se quitó producto de la báscula
+    // (cambió más de 5 g): vuelve a seguir a la báscula.
+    if (!_siguePeso) {
+      final antes = _pesoAlEscribir ?? 0;
+      if ((v - antes).abs() <= 0.005 || v < 0.010) return;
+      setState(() => _siguePeso = true);
+    }
     _cant.text = v <= 0 ? '' : formatoCantidad(v);
     _cant.selection = TextSelection.collapsed(offset: _cant.text.length);
     _desdeCantidad(_cant.text);
@@ -89,6 +111,14 @@ class _GranelState extends State<_Granel> {
   Future<void> _aceptar() async {
     if (_cerrado) return;
     var c = leerCantidad(_cant.text);
+    // Cantidad tocada a mano por accidente (difiere menos de 10 g de lo que
+    // marca la báscula, p. ej. se borró un dígito): se usa la báscula.
+    final enBascula = _lector.peso.value;
+    if (_bascula != null && !_siguePeso && c != null && enBascula != null && enBascula >= 0.010 &&
+        (c - enBascula).abs() > 0.0005 && (c - enBascula).abs() < 0.010) {
+      c = enBascula;
+      _siguePeso = true;
+    }
     if ((c == null || c <= 0) && _bascula != null && _siguePeso) {
       _cerrado = true;
       for (var i = 0; i < 30 && mounted; i++) {
@@ -122,7 +152,7 @@ class _GranelState extends State<_Granel> {
               style: const TextStyle(color: ExColor.texto2)),
           const SizedBox(height: 16),
           if (_bascula != null) ...[
-            _PesoEnVivo(lector: _lector, siguiendo: _siguePeso, onVolver: () {
+            _PesoEnVivo(lector: _lector, siguiendo: _siguePeso, manual: leerCantidad(_cant.text), onVolver: () {
               setState(() => _siguePeso = true);
               _nuevoPeso();
             }),
@@ -134,7 +164,7 @@ class _GranelState extends State<_Granel> {
               ayuda: _bascula != null ? 'Se llena con la báscula. Enter para agregar.' : 'Ej. 0.250 = 250 gramos',
               autofocus: true,
               onChanged: (v) {
-                if (_siguePeso) setState(() => _siguePeso = false);
+                _aMano();
                 _desdeCantidad(v);
               },
               onSubmitted: (_) => _aceptar()),
@@ -144,7 +174,7 @@ class _GranelState extends State<_Granel> {
               etiqueta: 'O importe (\$)',
               ayuda: 'Ej. 20 = veinte pesos',
               onChanged: (v) {
-                if (_siguePeso) setState(() => _siguePeso = false);
+                _aMano();
                 _desdeImporte(v);
               },
               onSubmitted: (_) => _aceptar()),
@@ -160,9 +190,12 @@ class _GranelState extends State<_Granel> {
 
 /// Peso que marca la báscula en este momento.
 class _PesoEnVivo extends StatelessWidget {
-  const _PesoEnVivo({required this.lector, required this.siguiendo, required this.onVolver});
+  const _PesoEnVivo({required this.lector, required this.siguiendo, required this.onVolver, this.manual});
   final LectorBascula lector;
   final bool siguiendo;
+
+  /// Cantidad escrita a mano (para avisar si no coincide con la báscula).
+  final double? manual;
   final VoidCallback onVolver;
 
   @override
@@ -183,12 +216,23 @@ class _PesoEnVivo extends StatelessWidget {
             b: lector.estado,
             builder: (peso, estado) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(peso == null ? '— kg' : '${peso.toStringAsFixed(3)} kg', style: ExTexto.mono(30, color: ExColor.tinta)),
-              Text(estado.isNotEmpty ? estado : (siguiendo ? 'Báscula' : 'Cantidad escrita a mano'),
-                  style: TextStyle(color: estado.isNotEmpty ? ExColor.rojo : ExColor.texto2, fontSize: 13)),
+              Builder(builder: (_) {
+                final distinta = !siguiendo && peso != null && peso >= 0.010 && (manual == null || (manual! - peso).abs() > 0.0005);
+                final texto = estado.isNotEmpty
+                    ? estado
+                    : siguiendo
+                        ? 'Báscula'
+                        : distinta
+                            ? 'Escrita a mano: NO coincide con la báscula'
+                            : 'Cantidad escrita a mano';
+                final rojo = estado.isNotEmpty || distinta;
+                return Text(texto,
+                    style: TextStyle(color: rojo ? ExColor.rojo : ExColor.texto2, fontSize: rojo ? 14 : 13, fontWeight: rojo ? FontWeight.w700 : null));
+              }),
             ]),
           ),
         ),
-        if (!siguiendo) TextButton(onPressed: onVolver, child: const Text('Usar báscula')),
+        if (!siguiendo) FilledButton.tonal(onPressed: onVolver, child: const Text('Usar báscula')),
       ]),
     );
   }
@@ -461,6 +505,21 @@ class _MovCajaState extends State<_MovCaja> {
   final _monto = TextEditingController();
   final _concepto = TextEditingController();
 
+  /// Efectivo que hay en la caja ahora (lo que se espera en el corte).
+  int? _enCaja;
+
+  @override
+  void initState() {
+    super.initState();
+    _monto.addListener(() => setState(() {}));
+    final t = sesion.turno;
+    if (t != null) {
+      repos.caja.corteTurno(t.id).then((c) {
+        if (mounted) setState(() => _enCaja = c.esperadoCentavos);
+      }).catchError((_) {});
+    }
+  }
+
   @override
   void dispose() {
     _monto.dispose();
@@ -474,6 +533,35 @@ class _MovCajaState extends State<_MovCaja> {
     Navigator.pop(context, (m, _concepto.text.trim()));
   }
 
+  Widget _fondos(bool entrada) => Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: Tono.azul.fondo, borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [
+          Icon(Icons.account_balance_wallet_outlined, color: Tono.azul.color),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Efectivo en caja', style: TextStyle(fontWeight: FontWeight.w600))),
+          Text(formatoPesos(_enCaja!), style: ExTexto.mono(18).copyWith(fontWeight: FontWeight.w800, color: Tono.azul.color)),
+        ]),
+      );
+
+  Widget _quedara(bool entrada) {
+    final m = leerPesos(_monto.text) ?? 0;
+    final queda = _enCaja! + (entrada ? m : -m);
+    final falta = !entrada && queda < 0;
+    final color = falta ? ExColor.rojo : ExColor.verde;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(children: [
+        Expanded(
+          child: Text(falta ? 'No alcanza el efectivo en caja' : (entrada ? 'Habrá en caja' : 'Quedará en caja'),
+              style: TextStyle(fontWeight: FontWeight.w700, color: falta ? ExColor.rojo : null)),
+        ),
+        Text(formatoPesos(queda), style: ExTexto.mono(20).copyWith(fontWeight: FontWeight.w800, color: color)),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final entrada = widget.tipo == 'entrada';
@@ -482,7 +570,9 @@ class _MovCajaState extends State<_MovCaja> {
       content: SizedBox(
         width: 440,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_enCaja != null) _fondos(entrada),
           CampoNumero(controller: _monto, etiqueta: 'Cantidad (\$)', autofocus: true),
+          if (_enCaja != null) _quedara(entrada),
           const SizedBox(height: 14),
           TextField(
             controller: _concepto,

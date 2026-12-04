@@ -31,7 +31,7 @@ import '../sesion.dart';
 import '../tema/tema.dart';
 import '../zoom.dart';
 
-const versionExBel = '0.14.5';
+const versionExBel = '0.15.0';
 
 /// Configuración de la tienda.
 class ConfigPage extends StatefulWidget {
@@ -1377,8 +1377,8 @@ class _FormCajeroState extends State<_FormCajero> {
             Text(
                 _admin
                     ? 'Entra a todas las pantallas: productos, inventario, clientes, corte, reportes y ajustes.'
-                    : 'Solo ve la pantalla de Ventas. Para descuentos, cancelaciones, entradas o salidas de efectivo y '
-                        'cualquier otra cosa se pedirá la contraseña de un administrador.',
+                    : 'Solo ve la pantalla de Ventas. Puede cobrar, hacer devoluciones y cancelar ventas. Para descuentos, '
+                        'entradas o salidas de efectivo y cualquier otra cosa se pedirá la contraseña de un administrador.',
                 style: const TextStyle(color: ExColor.texto2, fontSize: 12)),
           ]),
         ),
@@ -1422,9 +1422,9 @@ class _Acerca extends StatelessWidget {
       const SizedBox(height: 20),
       const Text('Atajos de teclado', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
-      const Text('F1 Ventas · F2 Clientes · F3 Productos · F4 Inventario\n'
-          'En ventas: F5 cambiar ticket · F6 pendiente · F7 entradas · F8 salidas · F9 verificador · '
-          'F10 buscador universal (productos, clientes y folios, en cualquier pantalla) · F11 mayoreo · F12 cobrar · INS varios · Ctrl+P artículo común · Ctrl+D descuento · '
+      const Text('F1 Ventas · F2 Clientes · F4 Inventario · Ctrl+N alta rápida de productos\n'
+          'En ventas: F5 cambiar ticket · F6 nuevo ticket · F7 entradas · F8 salidas · F9 verificador · '
+          'F10 buscador universal (productos, clientes y folios, en cualquier pantalla) · F3 mayoreo al renglón · F11 mayoreo a toda la venta · F12 cobrar · INS varios · Ctrl+P artículo común · Ctrl+D descuento · '
           'Ctrl+B ventas del día · Supr borrar · + y − cambian la cantidad del artículo seleccionado\n'
           'Al cobrar: F1 cobrar e imprimir · F2 solo cobrar · Esc cancelar'),
     ]);

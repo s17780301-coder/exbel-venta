@@ -182,6 +182,9 @@ abstract final class Permiso {
   /// Marca de empleado: solo entra a Ventas.
   static const soloVentas = 'solo_ventas';
 
+  /// Lo que un empleado puede hacer sin contraseña de administrador.
+  static const deEmpleado = {cancelar, devoluciones};
+
   static const todos = <String, String>{
     descuentos: 'Dar descuentos y cambiar precios en la venta',
     cancelar: 'Cancelar ventas',
@@ -208,7 +211,8 @@ class Cajero {
   final Set<String> permisos;
   final bool activo;
 
-  bool puede(String permiso) => administrador || (!empleado && permisos.contains(permiso));
+  bool puede(String permiso) =>
+      administrador || (empleado ? Permiso.deEmpleado.contains(permiso) : permisos.contains(permiso));
 
   /// Empleado: solo usa la pantalla de Ventas; lo demás pide la contraseña
   /// de un administrador.
@@ -484,8 +488,17 @@ class Venta {
 class LineaVendida {
   LineaVendida({required this.id, required this.descripcion, required this.cantidad,
       required this.precioCentavos, required this.importeCentavos, required this.devuelto,
-      this.productoId, this.codigo = ''});
+      this.productoId, this.codigo = '', this.granel = false});
   final String id;
+
+  /// Producto a granel (pesado): en el conteo de artículos vale 1.
+  final bool granel;
+
+  /// Renglón de redondeo del cobro: se aplica pero no se imprime.
+  bool get esRedondeo => productoId == null && descripcion == 'Redondeo';
+
+  /// Cuántos artículos cuenta este renglón (lo pesado cuenta 1).
+  double get articulos => granel ? 1 : cantidad;
   final String? productoId;
   final String codigo;
   final String descripcion;
@@ -505,6 +518,7 @@ class LineaVendida {
         precioCentavos: m['precio_centavos'] as int,
         importeCentavos: m['importe_centavos'] as int,
         devuelto: (m['devuelto'] as num).toDouble(),
+        granel: m['granel'] == 1,
       );
 }
 
@@ -583,6 +597,20 @@ class Corte {
   int get esperadoCentavos =>
       fondoCentavos + efectivoCentavos + abonosEfectivoCentavos + entradasCentavos -
       salidasCentavos - devolucionesEfectivoCentavos;
+}
+
+/// Lo que el corte muestra además de los totales.
+class ExtrasCorte {
+  ExtrasCorte({required this.pagos, required this.masVentas, required this.masGanancia});
+
+  /// (cliente, monto, forma de pago, fecha)
+  final List<(String, int, String, DateTime)> pagos;
+
+  /// (cliente, total)
+  final List<(String, int)> masVentas;
+
+  /// (cliente, ganancia)
+  final List<(String, int)> masGanancia;
 }
 
 /// Desglose de impuestos de un importe con impuestos incluidos.

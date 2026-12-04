@@ -10,6 +10,7 @@ import '../comun/dialogos.dart';
 import '../comun/enter_avanza.dart';
 import '../comun/ex_ui.dart';
 import '../comun/ex_widgets.dart';
+import '../productos/producto_form.dart';
 import '../sesion.dart';
 import '../tema/tema.dart';
 import '../ventas/buscar_producto.dart';
@@ -24,6 +25,7 @@ class InventarioPage extends StatefulWidget {
 
 const _vistas = [
   ('Agregar mercancía', Icons.add_box_outlined),
+  ('Modificar producto', Icons.edit_note_rounded),
   ('Ajustar (conteo)', Icons.tune),
   ('Salidas y mermas', Icons.outbox_outlined),
   ('Bajos en inventario', Icons.warning_amber_outlined),
@@ -65,15 +67,76 @@ class _InventarioPageState extends State<InventarioPage> {
           padding: const EdgeInsets.all(20),
           child: switch (_vista) {
             0 => const _Movimiento(tipo: 'Entrada'),
-            1 => const _Movimiento(tipo: 'Ajuste'),
-            2 => const _Movimiento(tipo: 'Salida'),
-            3 => const _Bajos(pedido: false),
-            4 => const _Bajos(pedido: true),
-            5 => const _Reporte(),
+            1 => const _Modificar(),
+            2 => const _Movimiento(tipo: 'Ajuste'),
+            3 => const _Movimiento(tipo: 'Salida'),
+            4 => const _Bajos(pedido: false),
+            5 => const _Bajos(pedido: true),
+            6 => const _Reporte(),
             _ => const _Kardex(),
           },
         ),
       ),
+    ]);
+  }
+}
+
+/// Busca un producto (código o nombre) y abre su ficha para modificarlo.
+class _Modificar extends StatefulWidget {
+  const _Modificar();
+
+  @override
+  State<_Modificar> createState() => _ModificarState();
+}
+
+class _ModificarState extends State<_Modificar> {
+  final _codigo = TextEditingController();
+  final _foco = FocusNode();
+  final _hechos = <String>[];
+
+  @override
+  void dispose() {
+    _codigo.dispose();
+    _foco.dispose();
+    super.dispose();
+  }
+
+  Future<void> _elegir(String t) async {
+    if (t.trim().isEmpty) return;
+    var p = await repos.productos.porCodigo(t);
+    if (p == null && mounted) p = await buscarProducto(context, texto: t);
+    _codigo.clear();
+    if (p == null || !mounted) return _foco.requestFocus();
+    final elegido = p;
+    if (await autorizar(context, Permiso.productos) && mounted && await editarProducto(context, elegido)) {
+      avisarCambio();
+      final nuevo = await repos.productos.porId(elegido.id);
+      if (mounted) setState(() => _hechos.insert(0, (nuevo ?? elegido).descripcion));
+    }
+    if (mounted) _foco.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('Modificar producto', style: ExTexto.titulo(22)),
+      const SizedBox(height: 6),
+      const Text('Escanea o escribe el producto: se abre su ficha para cambiar código, nombre, precios, mayoreo o departamento.',
+          style: TextStyle(color: ExColor.texto2)),
+      const SizedBox(height: 14),
+      ExBuscador(
+        controller: _codigo,
+        focusNode: _foco,
+        autofocus: true,
+        hint: 'Escanea el código o escribe el nombre y da ENTER',
+        onSubmitted: _elegir,
+      ),
+      const SizedBox(height: 18),
+      if (_hechos.isNotEmpty) ...[
+        const Text('Modificados en esta sesión', style: TextStyle(fontWeight: FontWeight.w700)),
+        for (final h in _hechos.take(30))
+          ListTile(dense: true, leading: const Icon(Icons.check, color: ExColor.verde), title: Text(h)),
+      ],
     ]);
   }
 }
@@ -116,6 +179,16 @@ class _MovimientoState extends State<_Movimiento> {
       _costo.text = (p.costoCentavos / 100).toStringAsFixed(2);
       _precio.text = (p.precioCentavos / 100).toStringAsFixed(2);
     });
+  }
+
+  /// Abre la ficha del producto; al guardar se queda aquí con los datos nuevos.
+  Future<void> _editar(Producto p) async {
+    if (!await autorizar(context, Permiso.productos) || !mounted) return;
+    if (await editarProducto(context, p)) {
+      avisarCambio();
+      final nuevo = await repos.productos.porId(p.id);
+      if (nuevo != null && mounted) _ponerProducto(nuevo);
+    }
   }
 
   @override
@@ -200,8 +273,18 @@ class _MovimientoState extends State<_Movimiento> {
         ExSeccion(
           titulo: p.descripcion,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Código ${p.codigo} · Hay ${formatoCantidad(p.existencia)} · Costo ${formatoPesos(p.costoCentavos)} · '
-                'Precio ${formatoPesos(p.precioCentavos)}'),
+            Row(children: [
+              Expanded(
+                child: Text('Código ${p.codigo} · Hay ${formatoCantidad(p.existencia)} · Costo ${formatoPesos(p.costoCentavos)} · '
+                    'Precio ${formatoPesos(p.precioCentavos)}'),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: () => _editar(p),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Editar producto'),
+              ),
+            ]),
             if (!p.usaInventario)
               const Padding(
                 padding: EdgeInsets.only(top: 8),

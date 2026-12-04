@@ -158,9 +158,21 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
       LogicalKeyboardKey.f2: 1,
       LogicalKeyboardKey.f4: 3,
     };
-    // F3: ventana rápida para agregar o eliminar productos.
-    if (e.logicalKey == LogicalKeyboardKey.f3) {
-      productosRapido(context).then((_) => _volverAlCodigo());
+    // F3 en Ventas: precio de mayoreo al renglón seleccionado.
+    // Ctrl+N (y F3 en las demás pantallas): ventana rápida de productos.
+    final ctrlN = HardwareKeyboard.instance.isControlPressed && e.logicalKey == LogicalKeyboardKey.keyN;
+    if (e.logicalKey == LogicalKeyboardKey.f3 && _actual == 0) {
+      teclasVentas.value = e;
+      return true;
+    }
+    if (ctrlN || e.logicalKey == LogicalKeyboardKey.f3) {
+      if (_esEmpleado) {
+        autorizar(context, Permiso.productos).then((ok) {
+          if (ok && mounted) productosRapido(context).then((_) => _volverAlCodigo());
+        });
+      } else {
+        productosRapido(context).then((_) => _volverAlCodigo());
+      }
       return true;
     }
     final i = mapa[e.logicalKey];

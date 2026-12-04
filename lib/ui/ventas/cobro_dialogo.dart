@@ -83,6 +83,7 @@ class _CobroState extends State<_Cobro> {
 
   @override
   void dispose() {
+    _fondo.dispose();
     for (final c in [_pagoCon, _referencia, _dolares, _tc, _mEf, _mTa, _mTr, _mVa, _mUsd, _mCr]) {
       c.dispose();
     }
@@ -213,8 +214,15 @@ class _CobroState extends State<_Cobro> {
     if (t != null) setState(() => _notas = t);
   }
 
+  final _fondo = FocusNode(debugLabel: 'cobro');
+
   @override
   Widget build(BuildContext context) {
+    // Si nada de la ventana tiene el foco (Crédito, Tarjeta…), lo toma la
+    // ventana misma para que F1, F2, F4 y ESC respondan.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false) && !_fondo.hasFocus) _fondo.requestFocus();
+    });
     final formas = [
       _Forma.efectivo,
       _Forma.tarjeta,
@@ -229,7 +237,10 @@ class _CobroState extends State<_Cobro> {
         const SingleActivator(LogicalKeyboardKey.f4): _pedirNotas,
         const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.pop(context),
       },
-      child: Dialog(
+      // Siempre hay algo con el foco dentro de la ventana: así F1, F2, F4 y
+      // ESC funcionan también en Crédito y Tarjeta (donde no hay campo para
+      // escribir y el foco se quedaba afuera).
+      child: Focus(focusNode: _fondo, child: Dialog(
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
           width: anchoDialogo(context, 1040),
@@ -283,7 +294,7 @@ class _CobroState extends State<_Cobro> {
             ),
           ]),
         ),
-      ),
+      )),
     );
   }
 

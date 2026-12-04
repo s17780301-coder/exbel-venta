@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 /// - Si el campo tiene su propia acción con Enter (buscar, agregar, cobrar),
 ///   se respeta.
 /// - Campos de varias líneas: Enter hace renglón nuevo.
-/// - En el último campo: si el formulario está dentro de [EnterGuarda], guarda.
+/// - En el último campo: si el formulario está dentro de [EnterGuarda], guarda;
+///   si está en una ventana, oprime su botón principal (Guardar, Aceptar…).
+/// - Flechas arriba/abajo: campo anterior / siguiente.
 /// SUPR en un campo de texto borra todo su contenido.
 class EnterAvanza extends StatelessWidget {
   const EnterAvanza({super.key, required this.child});
@@ -84,6 +86,20 @@ KeyEventResult _tecla(FocusNode _, KeyEvent e) {
     }
     return KeyEventResult.ignored;
   }
+  // Flechas arriba/abajo en un campo de una línea: campo anterior / siguiente
+  // (las búsquedas con lista usan sus propias flechas antes de llegar aquí).
+  if (e.logicalKey == LogicalKeyboardKey.arrowDown || e.logicalKey == LogicalKeyboardKey.arrowUp) {
+    final k = HardwareKeyboard.instance;
+    if (k.isShiftPressed || k.isControlPressed || k.isAltPressed) return KeyEventResult.ignored;
+    final foco = FocusManager.instance.primaryFocus;
+    if (foco == null || !_esCampo(foco)) return KeyEventResult.ignored;
+    final orden = _camposEnOrden(foco);
+    final i = orden.indexOf(foco);
+    final j = i + (e.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1);
+    if (i < 0 || j < 0 || j >= orden.length) return KeyEventResult.ignored;
+    _enfocar(orden[j]);
+    return KeyEventResult.handled;
+  }
   if (e.logicalKey != LogicalKeyboardKey.enter && e.logicalKey != LogicalKeyboardKey.numpadEnter) {
     return KeyEventResult.ignored;
   }
@@ -95,19 +111,10 @@ KeyEventResult _tecla(FocusNode _, KeyEvent e) {
   // El campo tiene su propia acción con Enter: se respeta.
   if (ed.onSubmitted != null || ed.onEditingComplete != null) return KeyEventResult.ignored;
   final ctx = foco.context!;
-  final ambito = foco.nearestScope;
-  if (ambito == null) return KeyEventResult.ignored;
-  final campos = ambito.traversalDescendants.where((n) => _esCampo(n) && _visible(n)).toList();
-  if (!campos.contains(foco)) campos.add(foco);
-  final orden = _ordenar(campos);
+  final orden = _camposEnOrden(foco);
   final i = orden.indexOf(foco);
   if (i >= 0 && i < orden.length - 1) {
-    final sig = orden[i + 1];
-    sig.requestFocus();
-    // Selecciona lo que tenga para escribir encima.
-    final ed2 = _editable(sig);
-    final t = ed2?.controller;
-    if (t != null) t.selection = TextSelection(baseOffset: 0, extentOffset: t.text.length);
+    _enfocar(orden[i + 1]);
     return KeyEventResult.handled;
   }
   // Último campo: guardar si el formulario lo permite.
@@ -116,5 +123,51 @@ KeyEventResult _tecla(FocusNode _, KeyEvent e) {
     g.onGuardar();
     return KeyEventResult.handled;
   }
+  // En una ventana: el botón principal (Guardar, Aceptar, Agregar…).
+  final principal = _botonPrincipal(ctx);
+  if (principal != null) {
+    principal();
+    return KeyEventResult.handled;
+  }
   return KeyEventResult.ignored;
+}
+
+List<FocusNode> _camposEnOrden(FocusNode foco) {
+  final ambito = foco.nearestScope;
+  if (ambito == null) return [foco];
+  final campos = ambito.traversalDescendants.where((n) => _esCampo(n) && _visible(n)).toList();
+  if (!campos.contains(foco)) campos.add(foco);
+  return _ordenar(campos);
+}
+
+void _enfocar(FocusNode n) {
+  n.requestFocus();
+  // Selecciona lo que tenga para escribir encima.
+  final t = _editable(n)?.controller;
+  if (t != null) t.selection = TextSelection(baseOffset: 0, extentOffset: t.text.length);
+}
+
+/// Botón principal de la ventana donde está [ctx]: el último FilledButton
+/// activo de la ventana (las ventanas ponen Cancelar antes que Guardar).
+VoidCallback? _botonPrincipal(BuildContext ctx) {
+  Element? ventana;
+  ctx.visitAncestorElements((a) {
+    if (a.widget is Dialog || a.widget is AlertDialog) {
+      ventana = a;
+      return false;
+    }
+    if (a.widget is Scaffold) return false;
+    return true;
+  });
+  final v = ventana;
+  if (v == null) return null;
+  VoidCallback? encontrado;
+  void buscar(Element e) {
+    final w = e.widget;
+    if (w is FilledButton && w.onPressed != null) encontrado = w.onPressed;
+    e.visitChildElements(buscar);
+  }
+
+  v.visitChildElements(buscar);
+  return encontrado;
 }

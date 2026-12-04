@@ -179,7 +179,10 @@ class VentasRepo {
   }
 
   Future<List<LineaVendida>> detalle(String ventaId) async {
-    final f = await db.query('venta_detalle', where: 'venta_id = ?', whereArgs: [ventaId], orderBy: 'rowid');
+    final f = await db.rawQuery('''
+      SELECT d.*, COALESCE(p.tipo = 'granel', 0) AS granel
+      FROM venta_detalle d LEFT JOIN productos p ON p.id = d.producto_id
+      WHERE d.venta_id = ? ORDER BY d.rowid''', [ventaId]);
     return f.map(LineaVendida.desdeMapa).toList();
   }
 

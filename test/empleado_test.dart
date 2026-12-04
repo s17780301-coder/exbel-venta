@@ -2,11 +2,11 @@ import 'package:exbel_venta/models/modelos.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('el empleado no tiene ningún permiso fuera de Ventas', () {
+  test('el empleado solo puede cancelar y devolver', () {
     final e = Cajero(id: '1', usuario: 'ana', nombre: 'Ana', permisos: {Permiso.soloVentas, Permiso.productos});
     expect(e.empleado, isTrue);
     for (final p in Permiso.todos.keys) {
-      expect(e.puede(p), isFalse, reason: p);
+      expect(e.puede(p), Permiso.deEmpleado.contains(p), reason: p);
     }
   });
 

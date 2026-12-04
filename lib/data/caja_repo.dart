@@ -120,6 +120,39 @@ class CajaRepo {
 
   // ---------------- Cortes ----------------
 
+  /// Datos extra del corte: pagos de créditos y clientes con más ventas y
+  /// más ganancia.
+  Future<ExtrasCorte> extrasCorte(List<String> turnoIds) async {
+    if (turnoIds.isEmpty) return ExtrasCorte(pagos: const [], masVentas: const [], masGanancia: const []);
+    final enT = '(${List.filled(turnoIds.length, '?').join(',')})';
+    final pagos = await db.rawQuery('''
+      SELECT c.nombre, a.monto_centavos, a.forma_pago, a.fecha
+      FROM abonos a JOIN clientes c ON c.id = a.cliente_id
+      WHERE a.cancelado = 0 AND a.turno_id IN $enT ORDER BY a.fecha''', turnoIds);
+    final ventas = await db.rawQuery('''
+      SELECT c.nombre, SUM(v.total_centavos) AS total
+      FROM ventas v JOIN clientes c ON c.id = v.cliente_id
+      WHERE v.turno_id IN $enT GROUP BY c.id ORDER BY total DESC LIMIT 5''', turnoIds);
+    final ganancia = await db.rawQuery('''
+      SELECT c.nombre,
+             SUM(CASE WHEN d.cantidad > 0
+                 THEN d.importe_centavos * (d.cantidad - d.devuelto) / d.cantidad - d.costo_centavos * (d.cantidad - d.devuelto)
+                 ELSE 0 END) AS ganancia
+      FROM venta_detalle d JOIN ventas v ON v.id = d.venta_id JOIN clientes c ON c.id = v.cliente_id
+      WHERE v.turno_id IN $enT GROUP BY c.id ORDER BY ganancia DESC LIMIT 5''', turnoIds);
+    return ExtrasCorte(
+      pagos: [
+        for (final m in pagos)
+          (m['nombre'] as String, m['monto_centavos'] as int, m['forma_pago'] as String, DateTime.parse(m['fecha'] as String).toLocal()),
+      ],
+      masVentas: [for (final m in ventas) (m['nombre'] as String, (m['total'] as num).round())],
+      masGanancia: [
+        for (final m in ganancia)
+          if ((m['ganancia'] as num? ?? 0) > 0) (m['nombre'] as String, (m['ganancia'] as num).round()),
+      ],
+    );
+  }
+
   Future<Corte> corteTurno(String turnoId) async {
     final f = await db.rawQuery('$_selectTurno WHERE t.id = ?', [turnoId]);
     if (f.isEmpty) throw const ErrorNegocio('No se encontró el turno.');

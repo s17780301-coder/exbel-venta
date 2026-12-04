@@ -31,6 +31,7 @@ class _CortePageState extends State<CortePage> {
   List<Turno> _turnos = [];
   List<MovimientoCaja> _movs = [];
   List<Turno> _turnosDia = [];
+  ExtrasCorte? _extras;
 
   @override
   void initState() {
@@ -51,17 +52,20 @@ class _CortePageState extends State<CortePage> {
     var movs = <MovimientoCaja>[];
     var turnos = <Turno>[];
     var turnosDia = <Turno>[];
+    ExtrasCorte? extras;
     switch (_vista) {
       case _Vista.turno:
         if (t != null) {
           c = await repos.caja.corteTurno(t.id);
           movs = await repos.caja.movimientosCaja([t.id]);
+          extras = await repos.caja.extrasCorte([t.id]);
         }
       case _Vista.dia:
         c = await repos.caja.corteDia(_dia);
         final inicio = DateTime(_dia.year, _dia.month, _dia.day);
         final ts = await repos.caja.turnos(desde: inicio, hasta: inicio.add(const Duration(days: 1)));
         movs = await repos.caja.movimientosCaja(ts.map((x) => x.id).toList());
+        extras = await repos.caja.extrasCorte(ts.map((x) => x.id).toList());
         turnosDia = ts;
       case _Vista.historial:
         turnos = await repos.caja.turnos(desde: DateTime.now().subtract(const Duration(days: 60)));
@@ -72,6 +76,7 @@ class _CortePageState extends State<CortePage> {
       _movs = movs;
       _turnos = turnos;
       _turnosDia = turnosDia;
+      _extras = extras;
     });
   }
 
@@ -92,7 +97,9 @@ class _CortePageState extends State<CortePage> {
     final t = sesion.turno;
     final c = _corte;
     if (t == null || c == null) return;
-    final contado = await showDialog<int>(context: context, builder: (_) => const _Conteo());
+    final mostrar = repos.ajustes.si(Ajuste.corteMostrarEsperado) || sesion.puede(Permiso.corteDia);
+    final contado = await showDialog<int>(
+        context: context, builder: (_) => _CierreTurno(esperado: c.esperadoCentavos, mostrarEsperado: mostrar));
     if (contado == null || !mounted) return;
     final sugerido = repos.ajustes.entero(Ajuste.fondoSugerido);
     final fondo = await showDialog<int>(
@@ -137,9 +144,9 @@ class _CortePageState extends State<CortePage> {
           const SizedBox(width: 20),
           SegmentedButton<_Vista>(
             segments: const [
-              ButtonSegment(value: _Vista.turno, label: Text('Turno actual')),
-              ButtonSegment(value: _Vista.dia, label: Text('Corte del día')),
-              ButtonSegment(value: _Vista.historial, label: Text('Historial de turnos')),
+              ButtonSegment(value: _Vista.turno, icon: Icon(Icons.person_outline), label: Text('Hacer corte de cajero')),
+              ButtonSegment(value: _Vista.dia, icon: Icon(Icons.today_outlined), label: Text('Hacer corte del día')),
+              ButtonSegment(value: _Vista.historial, icon: Icon(Icons.history), label: Text('Historial')),
             ],
             selected: {_vista},
             onSelectionChanged: (s) => _cambiarVista(s.first),
@@ -168,7 +175,7 @@ class _CortePageState extends State<CortePage> {
               style: FilledButton.styleFrom(backgroundColor: ExColor.acento, foregroundColor: ExColor.tinta),
               onPressed: _cerrarTurno,
               icon: const Icon(Icons.lock_outline),
-              label: const Text('Hacer corte y cerrar turno'),
+              label: const Text('Cerrar turno'),
             ),
           ],
         ]),
@@ -181,93 +188,176 @@ class _CortePageState extends State<CortePage> {
   Widget _detalle(bool mostrarEsperado) {
     final c = _corte;
     if (c == null) return const ExVacio('No hay turno abierto');
-    Widget fila(String a, int b, {bool negrita = false, Color? color}) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
+    final x = _extras;
+    final verGanancia = sesion.puede(Permiso.reportes);
+    final inicio = _vista == _Vista.turno ? c.turno?.abierto : DateTime(_dia.year, _dia.month, _dia.day);
+
+    Widget fila(String a, int b, {bool negrita = false, Color? color, String signo = ''}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(children: [
             Expanded(child: Text(a, style: TextStyle(fontWeight: negrita ? FontWeight.w700 : FontWeight.w400))),
-            Text(formatoPesos(b), style: ExTexto.mono(15, color: color, peso: negrita ? FontWeight.w700 : FontWeight.w500)),
+            Text('$signo${formatoPesos(b)}', style: ExTexto.mono(15, color: color, peso: negrita ? FontWeight.w700 : FontWeight.w500)),
           ]),
         );
-    return SingleChildScrollView(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(c.titulo, style: const TextStyle(color: ExColor.texto2)),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: ExKpi(nombre: 'Ventas totales', valor: formatoPesos(c.ventasCentavos), nota: '${c.numeroVentas} ventas', destacado: true)),
-          const SizedBox(width: 12),
-          if (sesion.puede(Permiso.reportes)) ...[
-            Expanded(child: ExKpi(nombre: 'Ganancia', valor: formatoPesos(c.gananciaCentavos))),
-            const SizedBox(width: 12),
-          ],
-          if (mostrarEsperado)
-            Expanded(child: ExKpi(nombre: 'Dinero en caja', valor: formatoPesos(c.esperadoCentavos), nota: 'Efectivo que debe haber')),
-          const SizedBox(width: 12),
-          Expanded(child: ExKpi(nombre: 'Por cobrar (crédito)', valor: formatoPesos(c.creditoCentavos))),
+    Widget nada(String t) => Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(color: ExColor.concreto, borderRadius: BorderRadius.circular(8)),
+          child: Text('- $t -', textAlign: TextAlign.center, style: const TextStyle(color: ExColor.texto2)),
+        );
+    Widget seccion(IconData i, String titulo, Widget hijo, {int? total}) => Padding(
+          padding: const EdgeInsets.only(bottom: 22),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Icon(i, color: ExColor.indigo, size: 24),
+              const SizedBox(width: 10),
+              Expanded(child: Text(titulo, style: ExTexto.titulo(20))),
+              if (total != null) Text(formatoPesos(total), style: ExTexto.titulo(20, color: ExColor.indigo)),
+            ]),
+            const SizedBox(height: 8),
+            Padding(padding: const EdgeInsets.only(left: 34), child: hijo),
+          ]),
+        );
+    Widget totalAbajo(int t) => Column(children: [
+          const Divider(height: 10),
+          Align(alignment: Alignment.centerRight, child: Text(formatoPesos(t), style: ExTexto.mono(15, peso: FontWeight.w700))),
+        ]);
+
+    final entradas = _movs.where((m) => m.tipo == 'entrada' && !m.cancelado).toList();
+    final salidas = _movs.where((m) => m.tipo == 'salida' && !m.cancelado).toList();
+    final contado = c.efectivoCentavos + c.tarjetaCentavos + c.transferenciaCentavos + c.valesCentavos + c.dolaresCentavos;
+    final ventasNetas = c.ventasCentavos - c.devolucionesCentavos;
+
+    final izquierda = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      seccion(Icons.attach_money_rounded, 'Ventas totales', const SizedBox.shrink(), total: c.ventasCentavos),
+      seccion(
+        Icons.shopping_basket_outlined,
+        'Ventas',
+        Column(children: [
+          fila('En efectivo', c.efectivoCentavos, signo: '+ '),
+          fila('Con tarjeta', c.tarjetaCentavos, signo: '+ '),
+          if (c.transferenciaCentavos > 0) fila('Con transferencia', c.transferenciaCentavos, signo: '+ '),
+          fila('A crédito', c.creditoCentavos, signo: '+ '),
+          fila('Con vales de despensa', c.valesCentavos, signo: '+ '),
+          if (c.dolaresCentavos > 0) fila('En dólares', c.dolaresCentavos, signo: '+ '),
+          fila('Devoluciones de ventas', c.devolucionesCentavos, signo: '- ', color: ExColor.rojo),
+          totalAbajo(ventasNetas),
         ]),
-        const SizedBox(height: 16),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: ExSeccion(
-              titulo: 'Dinero en caja',
-              child: Column(children: [
-                fila('Fondo de caja', c.fondoCentavos),
-                fila('+ Ventas en efectivo', c.efectivoCentavos),
-                fila('+ Abonos en efectivo', c.abonosEfectivoCentavos),
-                fila('+ Entradas', c.entradasCentavos),
-                fila('− Salidas', c.salidasCentavos, color: ExColor.rojo),
-                fila('− Devoluciones en efectivo', c.devolucionesEfectivoCentavos, color: ExColor.rojo),
-                const Divider(),
-                if (mostrarEsperado) fila('= Efectivo esperado', c.esperadoCentavos, negrita: true),
-                if (c.dolaresCentavos > 0) fila('Además, dólares (en pesos)', c.dolaresCentavos),
+      ),
+      if (mostrarEsperado)
+        seccion(
+          Icons.point_of_sale_rounded,
+          'Dinero en caja',
+          Column(children: [
+            fila('Fondo de caja', c.fondoCentavos),
+            fila('Ventas en efectivo', c.efectivoCentavos, signo: '+ '),
+            fila('Entradas de efectivo', c.entradasCentavos, signo: '+ '),
+            fila('Pagos de créditos en efectivo', c.abonosEfectivoCentavos, signo: '+ '),
+            fila('Salidas de efectivo', c.salidasCentavos, signo: '- ', color: ExColor.rojo),
+            fila('Devoluciones en efectivo', c.devolucionesEfectivoCentavos, signo: '- ', color: ExColor.rojo),
+            totalAbajo(c.esperadoCentavos),
+          ]),
+        ),
+      seccion(
+        Icons.south_rounded,
+        'Entradas de efectivo',
+        entradas.isEmpty
+            ? nada('No hubo entradas en efectivo')
+            : Column(children: [
+                for (final m in entradas)
+                  fila('${m.concepto.isEmpty ? 'Entrada' : m.concepto} · ${formatoFechaHora(m.fecha)}', m.montoCentavos),
+                totalAbajo(c.entradasCentavos),
               ]),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: ExSeccion(
-              titulo: 'Ventas por forma de pago',
-              child: Column(children: [
-                fila('Efectivo', c.efectivoCentavos),
-                fila('Tarjeta', c.tarjetaCentavos),
-                fila('Transferencia', c.transferenciaCentavos),
+      ),
+      seccion(
+        Icons.payments_outlined,
+        'Ingresos de contado',
+        contado == 0
+            ? nada('No hubo ingresos de contado')
+            : Column(children: [
+                if (c.efectivoCentavos > 0) fila('Efectivo', c.efectivoCentavos),
+                if (c.tarjetaCentavos > 0) fila('Tarjeta', c.tarjetaCentavos),
+                if (c.transferenciaCentavos > 0) fila('Transferencia', c.transferenciaCentavos),
                 if (c.valesCentavos > 0) fila('Vales de despensa', c.valesCentavos),
                 if (c.dolaresCentavos > 0) fila('Dólares', c.dolaresCentavos),
-                fila('A crédito', c.creditoCentavos),
-                const Divider(),
-                fila('Abonos con tarjeta / transferencia', c.abonosOtrosCentavos),
-                fila('Devoluciones y cancelaciones', c.devolucionesCentavos, color: ExColor.rojo),
-                if (c.ivaCentavos > 0) fila('IVA incluido', c.ivaCentavos),
-                if (c.iepsCentavos > 0) fila('IEPS incluido', c.iepsCentavos),
+                totalAbajo(contado),
               ]),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: ExSeccion(
-              titulo: 'Ventas por departamento',
-              child: c.porDepartamento.isEmpty
-                  ? const Text('Sin ventas')
-                  : Column(children: [
-                      for (final d in c.porDepartamento)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
-                          child: Row(children: [
-                            Expanded(child: Text(d.$1)),
-                            Text(formatoPesos(d.$2), style: ExTexto.mono(14)),
-                            if (sesion.puede(Permiso.reportes))
-                              SizedBox(
-                                width: 110,
-                                child: Text('gan. ${formatoPesos(d.$3)}',
-                                    textAlign: TextAlign.right, style: const TextStyle(color: ExColor.texto2, fontSize: 12)),
-                              ),
-                          ]),
-                        ),
-                    ]),
-            ),
-          ),
+      ),
+    ]);
+
+    final derecha = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (verGanancia) seccion(Icons.bar_chart_rounded, 'Ganancia', const SizedBox.shrink(), total: c.gananciaCentavos),
+      seccion(
+        Icons.category_outlined,
+        'Ventas por departamento',
+        c.porDepartamento.isEmpty
+            ? nada('No se registró ninguna venta')
+            : Column(children: [for (final d in c.porDepartamento) fila(d.$1, d.$2)]),
+      ),
+      if (verGanancia)
+        seccion(
+          Icons.insights_outlined,
+          'Ganancia por departamento',
+          c.porDepartamento.where((d) => d.$3 != 0).isEmpty
+              ? nada('No se registró ninguna venta')
+              : Column(children: [for (final d in c.porDepartamento) if (d.$3 != 0) fila(d.$1, d.$3)]),
+        ),
+      seccion(
+        Icons.north_rounded,
+        'Salidas de efectivo',
+        salidas.isEmpty
+            ? nada('No hubo salidas en efectivo')
+            : Column(children: [
+                for (final m in salidas)
+                  fila('${m.concepto.isEmpty ? 'Salida' : m.concepto} · ${formatoFechaHora(m.fecha)}', m.montoCentavos),
+                totalAbajo(c.salidasCentavos),
+              ]),
+      ),
+      seccion(
+        Icons.person_pin_outlined,
+        'Pagos de créditos',
+        (x?.pagos ?? const []).isEmpty
+            ? nada('No se recibieron pagos de créditos')
+            : Column(children: [
+                for (final p in x!.pagos) fila('${p.$1} · ${p.$3 == 'efectivo' ? 'efectivo' : p.$3}', p.$2),
+                totalAbajo(c.abonosEfectivoCentavos + c.abonosOtrosCentavos),
+              ]),
+      ),
+      seccion(
+        Icons.people_alt_outlined,
+        'Clientes con más ventas',
+        (x?.masVentas ?? const []).isEmpty
+            ? nada('No hubo ventas a clientes')
+            : Column(children: [for (final v in x!.masVentas) fila(v.$1, v.$2)]),
+      ),
+      if (verGanancia)
+        seccion(
+          Icons.workspace_premium_outlined,
+          'Clientes con más ganancia',
+          (x?.masGanancia ?? const []).isEmpty
+              ? nada('No hubo ventas a clientes')
+              : Column(children: [for (final v in x!.masGanancia) fila(v.$1, v.$2)]),
+        ),
+    ]);
+
+    return SingleChildScrollView(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Text(_vista == _Vista.turno ? 'Corte iniciado el ' : 'Corte del día ', style: ExTexto.titulo(20)),
+          if (inicio != null)
+            Text(_vista == _Vista.turno ? formatoFechaHora(inicio) : formatoFecha(inicio),
+                style: ExTexto.titulo(20, color: ExColor.indigo).copyWith(decoration: TextDecoration.underline)),
+          const SizedBox(width: 12),
+          Expanded(child: Text(c.titulo, style: const TextStyle(color: ExColor.texto2), overflow: TextOverflow.ellipsis)),
+        ]),
+        const Divider(height: 28),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: izquierda),
+          const SizedBox(width: 40),
+          Expanded(child: derecha),
         ]),
         if (_vista == _Vista.dia && _turnosDia.isNotEmpty) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           ExSeccion(
             titulo: 'Turnos del día (por caja y cajero)',
             child: Column(children: [
@@ -277,8 +367,7 @@ class _CortePageState extends State<CortePage> {
                   child: Row(children: [
                     SizedBox(width: 90, child: Text(t.caja, style: const TextStyle(fontWeight: FontWeight.w600))),
                     Expanded(child: Text('Turno ${t.numero} · ${t.cajeroNombre ?? ''}')),
-                    Text(t.cerrado == null ? 'Abierto' : 'Contó ${formatoPesos(t.contadoCentavos ?? 0)}',
-                        style: ExTexto.mono(14)),
+                    Text(t.cerrado == null ? 'Abierto' : 'Contó ${formatoPesos(t.contadoCentavos ?? 0)}', style: ExTexto.mono(14)),
                     SizedBox(
                       width: 150,
                       child: Text(
@@ -290,9 +379,7 @@ class _CortePageState extends State<CortePage> {
                         textAlign: TextAlign.right,
                         style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            color: (t.contadoCentavos ?? 0) == (t.esperadoCentavos ?? 0)
-                                ? ExColor.verde
-                                : ((t.contadoCentavos ?? 0) > (t.esperadoCentavos ?? 0) ? ExColor.verde : ExColor.rojo)),
+                            color: (t.contadoCentavos ?? 0) >= (t.esperadoCentavos ?? 0) ? ExColor.verde : ExColor.rojo),
                       ),
                     ),
                   ]),
@@ -300,23 +387,6 @@ class _CortePageState extends State<CortePage> {
             ]),
           ),
         ],
-        const SizedBox(height: 16),
-        ExSeccion(
-          titulo: 'Entradas y salidas de efectivo',
-          child: _movs.isEmpty
-              ? const Text('Sin movimientos')
-              : Column(children: [
-                  for (final m in _movs)
-                    ListTile(
-                      dense: true,
-                      leading: Icon(m.tipo == 'entrada' ? Icons.south_west : Icons.north_east,
-                          color: m.tipo == 'entrada' ? ExColor.verde : ExColor.rojo),
-                      title: Text(m.concepto.isEmpty ? (m.tipo == 'entrada' ? 'Entrada' : 'Salida') : m.concepto),
-                      subtitle: Text(formatoFechaHora(m.fecha)),
-                      trailing: Text(formatoPesos(m.montoCentavos), style: ExTexto.mono(14)),
-                    ),
-                ]),
-        ),
       ]),
     );
   }
@@ -371,6 +441,120 @@ class _CortePageState extends State<CortePage> {
         child: Text('Doble clic en un turno para ver e imprimir su corte.', style: TextStyle(color: ExColor.texto2)),
       ),
     ]);
+  }
+}
+
+/// Cierre de turno: efectivo esperado, cuánto hay (ya escrito con lo
+/// esperado, seleccionado para escribir encima), diferencia al momento.
+class _CierreTurno extends StatefulWidget {
+  const _CierreTurno({required this.esperado, required this.mostrarEsperado});
+  final int esperado;
+  final bool mostrarEsperado;
+
+  @override
+  State<_CierreTurno> createState() => _CierreTurnoState();
+}
+
+class _CierreTurnoState extends State<_CierreTurno> {
+  late final _hay = TextEditingController(
+      text: widget.mostrarEsperado ? (widget.esperado / 100).toStringAsFixed(2) : '');
+
+  @override
+  void initState() {
+    super.initState();
+    _hay.selection = TextSelection(baseOffset: 0, extentOffset: _hay.text.length);
+    _hay.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _hay.dispose();
+    super.dispose();
+  }
+
+  void _cerrar() {
+    final h = leerPesos(_hay.text);
+    if (h == null || h < 0) return aviso(context, 'Escribe cuánto efectivo hay en la caja.');
+    Navigator.pop(context, h);
+  }
+
+  Future<void> _contar() async {
+    final suma = await showDialog<int>(context: context, builder: (_) => const _Conteo());
+    if (suma != null && mounted) _hay.text = (suma / 100).toStringAsFixed(2);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hay = leerPesos(_hay.text);
+    final dif = hay == null ? null : hay - widget.esperado;
+    Widget renglon(String a, Widget b, {Color? fondo}) => Container(
+          color: fondo,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(children: [Expanded(child: Text(a, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16))), b]),
+        );
+    final (mensaje, color, icono) = dif == null
+        ? ('Escribe cuánto efectivo hay', ExColor.texto2, Icons.edit_outlined)
+        : dif == 0
+            ? ('¡Excelente! Todo en orden', ExColor.verde, Icons.check_circle)
+            : dif > 0
+                ? ('Sobran ${formatoPesos(dif)}', Tono.ambar.color, Icons.info_outline)
+                : ('Faltan ${formatoPesos(-dif)}', ExColor.rojo, Icons.warning_amber_rounded);
+    return AlertDialog(
+      titlePadding: EdgeInsets.zero,
+      title: Container(
+        color: ExColor.banda,
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+        child: Text('CIERRE DE TURNO', style: ExTexto.titulo(22, color: ExColor.bandaTexto)),
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(0, 14, 0, 0),
+      content: SizedBox(
+        width: 520,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20),
+            child: Text('Por favor cuenta el dinero en caja e ingrésalo para proceder con el cierre de turno.'),
+          ),
+          const SizedBox(height: 14),
+          if (widget.mostrarEsperado)
+            renglon('Efectivo esperado en caja', Text(formatoPesos(widget.esperado), style: ExTexto.mono(22, peso: FontWeight.w800)),
+                fondo: ExColor.concreto),
+          renglon(
+            '¿Cuánto efectivo hay en caja?',
+            SizedBox(
+              width: 190,
+              child: CampoNumero(controller: _hay, etiqueta: '', autofocus: true, onSubmitted: (_) => _cerrar()),
+            ),
+          ),
+          if (widget.mostrarEsperado) ...[
+            renglon(
+                'Diferencia',
+                Text(dif == null ? '—' : formatoPesos(dif),
+                    style: ExTexto.mono(22, peso: FontWeight.w800, color: dif == null || dif == 0 ? ExColor.verde : color)),
+                fondo: ExColor.concreto),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icono, color: color),
+                const SizedBox(width: 8),
+                Text(mensaje, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: color)),
+              ]),
+            ),
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: TextButton.icon(
+                  onPressed: _contar, icon: const Icon(Icons.calculate_outlined), label: const Text('Contar billetes y monedas')),
+            ),
+          ),
+        ]),
+      ),
+      actions: [
+        FilledButton.icon(onPressed: _cerrar, icon: const Icon(Icons.lock_outline), label: const Text('Cerrar turno')),
+        OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+      ],
+    );
   }
 }
 

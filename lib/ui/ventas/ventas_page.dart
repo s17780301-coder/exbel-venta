@@ -38,7 +38,8 @@ class Ticket {
   int seleccion = -1;
 
   int get totalCentavos => renglones.fold(0, (s, r) => s + r.importeCentavos);
-  double get piezas => renglones.fold(0.0, (s, r) => s + r.cantidad);
+  /// Artículos del ticket: lo pesado en báscula cuenta como 1.
+  double get piezas => renglones.fold(0.0, (s, r) => s + ((r.producto?.esGranel ?? false) ? 1 : r.cantidad));
   int get ahorroCentavos => renglones.fold(0, (s, r) => s + r.descuentoCentavos);
 }
 
@@ -50,7 +51,9 @@ class VentasPage extends StatefulWidget {
 }
 
 class _VentasPageState extends State<VentasPage> {
-  final _tickets = <Ticket>[Ticket('Ticket 1')];
+  /// Siempre hay 5 tickets: al cobrar, el lugar queda vacío para el
+  /// siguiente cliente.
+  final _tickets = <Ticket>[for (var n = 1; n <= maxTickets; n++) Ticket('Ticket $n')];
   int _actual = 0;
   final _codigo = TextEditingController();
   final _focoCodigo = FocusNode();
@@ -173,6 +176,9 @@ class _VentasPageState extends State<VentasPage> {
         lista.add(tk);
       }
       if (lista.isEmpty || !mounted) return;
+      while (lista.length < maxTickets) {
+        lista.add(Ticket(''));
+      }
       setState(() {
         for (var n = 0; n < lista.length; n++) {
           lista[n].nombre = 'Ticket ${n + 1}';
@@ -238,6 +244,8 @@ class _VentasPageState extends State<VentasPage> {
       _buscar();
     } else if (k == LogicalKeyboardKey.f11) {
       _mayoreo();
+    } else if (k == LogicalKeyboardKey.f3) {
+      _mayoreoRenglon();
     } else if (k == LogicalKeyboardKey.f9) {
       _verificador();
     } else if (k == LogicalKeyboardKey.f7) {
@@ -582,6 +590,23 @@ class _VentasPageState extends State<VentasPage> {
     _enfocar();
   }
 
+  /// F3: precio de mayoreo solo al renglón seleccionado (otra vez F3 lo
+  /// regresa al precio normal).
+  void _mayoreoRenglon() {
+    if (_t.renglones.isEmpty) return;
+    final i = _t.seleccion >= 0 && _t.seleccion < _t.renglones.length ? _t.seleccion : _t.renglones.length - 1;
+    final r = _t.renglones[i];
+    if (r.mayoreoCentavos <= 0) {
+      aviso(context, '"${r.descripcion}" no tiene precio de mayoreo.');
+      return _enfocar();
+    }
+    setState(() => r.mayoreoManual = !r.mayoreoManual);
+    aviso(context, r.mayoreoManual
+        ? 'Mayoreo a "${r.descripcion}": ${formatoPesos(r.mayoreoCentavos)}'
+        : '"${r.descripcion}" regresó al precio normal.');
+    _enfocar();
+  }
+
   void _mayoreo() {
     if (_t.renglones.isEmpty) return;
     final activar = !_t.renglones.any((r) => r.mayoreoManual);
@@ -631,56 +656,45 @@ class _VentasPageState extends State<VentasPage> {
 
   // ---------------- Tickets ----------------
 
-  /// "Ticket 1" a "Ticket 5": el primer número libre.
-  String _nombreLibre() {
-    for (var n = 1; n <= maxTickets; n++) {
-      if (!_tickets.any((t) => t.nombre == 'Ticket $n')) return 'Ticket $n';
-    }
-    return 'Ticket ${_tickets.length + 1}';
-  }
-
-  /// F6: deja el ticket actual pendiente y abre otro (máximo 5).
+  /// F6: deja el ticket actual pendiente y pasa al siguiente ticket libre.
   void _nuevoTicket() {
-    if (_tickets.length >= maxTickets) {
-      aviso(context, 'Ya hay $maxTickets tickets abiertos. Cobra o elimina uno para abrir otro.');
-      return _enfocar();
-    }
     if (_t.renglones.isEmpty) {
-      aviso(context, 'Este ticket está vacío; úsalo para la siguiente persona.');
+      aviso(context, '${_t.nombre} está libre; úsalo para la siguiente persona.');
       return _enfocar();
     }
-    setState(() {
-      _tickets.add(Ticket(_nombreLibre()));
-      _actual = _tickets.length - 1;
-    });
+    for (var k = 1; k < _tickets.length; k++) {
+      final i = (_actual + k) % _tickets.length;
+      if (_tickets[i].renglones.isEmpty) {
+        setState(() => _actual = i);
+        aviso(context, 'Pendiente guardado. Ahora en ${_tickets[i].nombre}.');
+        return _enfocar();
+      }
+    }
+    aviso(context, 'Los $maxTickets tickets tienen productos. Cobra o vacía uno.');
     _enfocar();
   }
 
+  /// F5: pasa al siguiente ticket.
   void _siguienteTicket() {
-    if (_tickets.length < 2) return;
     setState(() => _actual = (_actual + 1) % _tickets.length);
     _enfocar();
   }
 
-  /// Elimina el ticket. Si es el único, solo lo vacía.
+  void _vaciar(Ticket t) {
+    t.renglones.clear();
+    t.cliente = null;
+    t.seleccion = -1;
+  }
+
+  /// La X del ticket: lo vacía (el lugar se queda).
   Future<void> _cerrarTicket(int i) async {
     final t = _tickets[i];
-    if (t.renglones.isNotEmpty &&
-        !await confirmar(context, 'Eliminar ticket', '¿Borrar "${t.nombre}" con ${t.renglones.length} artículos?',
-            si: 'Eliminar', peligro: true)) {
+    if (t.renglones.isEmpty) return _enfocar();
+    if (!await confirmar(context, 'Vaciar ticket', '¿Borrar los ${t.renglones.length} artículos de "${t.nombre}"?',
+        si: 'Vaciar', peligro: true)) {
       return _enfocar();
     }
-    setState(() {
-      if (_tickets.length == 1) {
-        t.renglones.clear();
-        t.cliente = null;
-        t.seleccion = -1;
-      } else {
-        _tickets.removeAt(i);
-        if (_actual > i) _actual--;
-        if (_actual >= _tickets.length) _actual = _tickets.length - 1;
-      }
-    });
+    setState(() => _vaciar(t));
     _enfocar();
   }
 
@@ -722,12 +736,11 @@ class _VentasPageState extends State<VentasPage> {
         cliente: r.cliente,
         notas: r.notas,
       );
-      final cerrado = _t;
+      final cobrado = _t;
       setState(() {
         _ultima = venta;
-        _tickets.remove(cerrado);
-        if (_tickets.isEmpty) _tickets.add(Ticket('Ticket 1'));
-        _actual = _actual.clamp(0, _tickets.length - 1);
+        // El ticket queda vacío, listo para el siguiente cliente.
+        _vaciar(cobrado);
       });
       avisarCambio();
       abrirCajonAlCobrar(
@@ -840,20 +853,20 @@ class _VentasPageState extends State<VentasPage> {
               decoration: activa
                   ? BoxDecoration(borderRadius: BorderRadius.circular(9), boxShadow: ExEstilo.sombra)
                   : null,
-              padding: EdgeInsets.only(left: 13, right: activa ? 4 : 13, top: 7, bottom: 7),
+              padding: EdgeInsets.only(left: 13, right: activa && t.renglones.isNotEmpty ? 4 : 13, top: 7, bottom: 7),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text(t.nombre,
                     style: TextStyle(fontSize: 13, fontWeight: activa ? FontWeight.w700 : FontWeight.w500, color: activa ? ExColor.tinta : ExEstilo.texto2)),
                 if (t.renglones.isNotEmpty)
                   Text(' · ${formatoPesos(t.totalCentavos)}',
                       style: TextStyle(fontSize: 13, color: activa ? ExColor.tinta : ExEstilo.texto2)),
-                if (activa) ...[
+                if (activa && t.renglones.isNotEmpty) ...[
                   const SizedBox(width: 4),
                   InkWell(
                     borderRadius: BorderRadius.circular(6),
                     onTap: () => _cerrarTicket(i),
                     child: const Tooltip(
-                      message: 'Eliminar ticket',
+                      message: 'Vaciar ticket',
                       child: Padding(padding: EdgeInsets.all(3), child: Icon(Icons.close_rounded, size: 15, color: ExEstilo.texto2)),
                     ),
                   ),
@@ -872,18 +885,6 @@ class _VentasPageState extends State<VentasPage> {
         scrollDirection: Axis.horizontal,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (var i = 0; i < _tickets.length; i++) chip(i),
-          if (_tickets.length < maxTickets)
-            Tooltip(
-              message: 'Nuevo ticket (F6)',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(9),
-                onTap: _nuevoTicket,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Icon(Icons.add_rounded, size: 19, color: ExEstilo.primario),
-                ),
-              ),
-            ),
         ]),
       ),
     );
@@ -1073,7 +1074,8 @@ class _VentasPageState extends State<VentasPage> {
           Atajo('Supr', 'Quitar', () => y(_borrarSeleccion)),
           Atajo('INS', 'Varios', () => y(_varios)),
           Atajo('Ctrl+P', 'Art. común', () => y(_comun)),
-          Atajo('F11', 'Mayoreo', () => y(_mayoreo)),
+          Atajo('F3', 'Mayoreo renglón', () => y(_mayoreoRenglon)),
+          Atajo('F11', 'Mayoreo todo', () => y(_mayoreo)),
           Atajo('F7', 'Entrada', () => y(() => _movimientoCaja('entrada'))),
           Atajo('F8', 'Salida', () => y(() => _movimientoCaja('salida'))),
           Atajo('F9', 'Verificador', () => y(_verificador)),

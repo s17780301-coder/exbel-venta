@@ -46,7 +46,10 @@ const configsComunes = <(int, String, String)>[
 /// Ejemplos: "  0.250kg", "ST,GS,+  1.235kg", "\x0200250\r", "W: 0,500 kg".
 double? leerPesoTexto(String t) {
   final s = t.replaceAll(',', '.');
-  final conPunto = RegExp(r'-?\d+\.\d+').allMatches(s).toList();
+  var conPunto = RegExp(r'-?\d+\.\d+').allMatches(s).toList();
+  // Con varias lecturas juntas, la última puede venir cortada ("0.1" de
+  // "0.136kg"): se usa la última que sí terminó (le sigue algo más).
+  if (conPunto.length > 1 && conPunto.last.end == s.length) conPunto = conPunto.sublist(0, conPunto.length - 1);
   if (conPunto.isNotEmpty) {
     var v = double.tryParse(conPunto.last.group(0)!);
     if (v == null) return null;
@@ -77,6 +80,11 @@ function Pedir($sp, $q) {
   if ($q -eq 'ENQ') { $sp.Write([string][char]5) } elseif ($q -ne '') { $sp.Write($q) }
   Start-Sleep -Milliseconds 300
   $s = $sp.ReadExisting()
+  # Si la respuesta llegó cortada (sin fin de línea), espera el resto.
+  for ($i = 0; $i -lt 4 -and $s -ne '' -and $s -notmatch '[\r\n\x03]\s*$'; $i++) {
+    Start-Sleep -Milliseconds 60
+    $s += $sp.ReadExisting()
+  }
   return ($s -replace '[\x00-\x1F]', ' ')
 }
 function Vivo { if ($padre -gt 0 -and -not (Get-Process -Id $padre -ErrorAction SilentlyContinue)) { exit } }
@@ -200,6 +208,7 @@ class LectorBascula {
   final estado = ValueNotifier<String>('');
   Process? _proc;
   ConfigBascula? _config;
+  double? _ultimaCruda;
   int _usuarios = 0;
   Timer? _apagar;
 
@@ -220,7 +229,12 @@ class LectorBascula {
         if (l.startsWith('L:')) {
           final v = leerPesoTexto(l.substring(2));
           if (v != null) {
-            peso.value = v;
+            // Un salto se acepta cuando la báscula lo repite (dos lecturas
+            // iguales): así una lectura mal recibida no cambia el peso.
+            final antes = peso.value;
+            final repetido = _ultimaCruda != null && (v - _ultimaCruda!).abs() <= 0.002;
+            _ultimaCruda = v;
+            if (antes == null || (v - antes).abs() <= 0.002 || repetido) peso.value = v;
             estado.value = '';
           } else if (l.substring(2).trim().isEmpty) {
             estado.value = 'La báscula no contesta';
