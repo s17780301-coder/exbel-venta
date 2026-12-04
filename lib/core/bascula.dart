@@ -80,7 +80,7 @@ function Pedir($sp, $q) {
   if ($q -eq 'ENQ') { $sp.Write([string][char]5) } elseif ($q -ne '') { $sp.Write($q) }
   Start-Sleep -Milliseconds 300
   $s = $sp.ReadExisting()
-  # Si la respuesta llegó cortada (sin fin de línea), espera el resto.
+  # Si la respuesta llego cortada (sin fin de linea), espera el resto.
   for ($i = 0; $i -lt 4 -and $s -ne '' -and $s -notmatch '[\r\n\x03]\s*$'; $i++) {
     Start-Sleep -Milliseconds 60
     $s += $sp.ReadExisting()
@@ -138,8 +138,10 @@ while ($true) {
 ''';
 
 Future<String> _rutaScript() async {
-  final f = File(p.join(Directory.systemTemp.path, 'exbel_bascula_v1.ps1'));
-  if (!await f.exists() || await f.readAsString() != _script) await f.writeAsString(_script);
+  // Nombre por versión del guion: así nunca se reescribe un archivo que otra
+  // lectura (por ejemplo, la de antes de actualizar) pueda estar usando.
+  final f = File(p.join(Directory.systemTemp.path, 'exbel_bascula_${_script.hashCode.toRadixString(16)}.ps1'));
+  if (!await f.exists() || await f.readAsString() != _script) await f.writeAsString(_script, flush: true);
   return f.path;
 }
 
@@ -212,20 +214,43 @@ class LectorBascula {
   int _usuarios = 0;
   Timer? _apagar;
 
+  Future<void>? _arrancando;
+  Timer? _vigia;
+  DateTime _ultimaSenal = DateTime.now();
+
   /// Empieza a leer (o sigue leyendo). Llamar a [soltar] al terminar.
   Future<void> usar(ConfigBascula c) async {
     _usuarios++;
     _apagar?.cancel();
+    // Si otra pantalla la está conectando en este momento, se espera a esa
+    // conexión en lugar de abrir una segunda lectura (que chocaba por el
+    // puerto y se quedaba en "Conectando").
+    final enCurso = _arrancando;
+    if (enCurso != null) await enCurso;
     if (_proc != null && _config.toString() == c.toString()) return;
+    final a = _iniciar(c);
+    _arrancando = a;
+    try {
+      await a;
+    } finally {
+      if (identical(_arrancando, a)) _arrancando = null;
+    }
+  }
+
+  Future<void> _iniciar(ConfigBascula c) async {
     await _detener();
     if (!Platform.isWindows || !c.valida) return;
     _config = c;
     peso.value = null;
+    _ultimaCruda = null;
     estado.value = 'Conectando con la báscula…';
+    _ultimaSenal = DateTime.now();
     try {
       final pr = await _correr(['leer', c.puerto, '${c.baudios}', c.formato, c.pedido, '$pid']);
       _proc = pr;
       pr.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((l) {
+        if (!identical(_proc, pr)) return;
+        _ultimaSenal = DateTime.now();
         if (l.startsWith('L:')) {
           final v = leerPesoTexto(l.substring(2));
           if (v != null) {
@@ -246,11 +271,44 @@ class LectorBascula {
               : 'No se pudo abrir ${c.puerto}';
         }
       });
+      // Errores de PowerShell: se muestran para saber qué pasa.
+      pr.stderr.transform(utf8.decoder).listen((t) {
+        if (identical(_proc, pr) && t.trim().isNotEmpty && peso.value == null) {
+          estado.value = 'Error al leer la báscula: ${t.trim().split('\n').first}';
+        }
+      });
       unawaited(pr.exitCode.then((_) {
-        if (identical(_proc, pr)) _proc = null;
+        if (!identical(_proc, pr)) return;
+        _proc = null;
+        // Se cerró sola mientras se usa: se vuelve a conectar.
+        if (_usuarios > 0) {
+          final cfg = _config;
+          _config = null;
+          if (cfg != null) Timer(const Duration(seconds: 2), () => _reconectar(cfg));
+        }
       }));
+      // Vigía: si en 10 segundos no llega nada, se reinicia la lectura.
+      _vigia?.cancel();
+      _vigia = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (_proc == null || !identical(_proc, pr)) return;
+        if (DateTime.now().difference(_ultimaSenal) > const Duration(seconds: 10)) {
+          estado.value = 'Reconectando con la báscula…';
+          _reconectar(c);
+        }
+      });
     } catch (_) {
       estado.value = 'No se pudo iniciar la lectura de la báscula';
+    }
+  }
+
+  Future<void> _reconectar(ConfigBascula c) async {
+    if (_usuarios <= 0 || _arrancando != null) return;
+    final a = _iniciar(c);
+    _arrancando = a;
+    try {
+      await a;
+    } finally {
+      if (identical(_arrancando, a)) _arrancando = null;
     }
   }
 
@@ -263,8 +321,10 @@ class LectorBascula {
   }
 
   Future<void> _detener() async {
-    _proc?.kill();
+    _vigia?.cancel();
+    final pr = _proc;
     _proc = null;
     _config = null;
+    pr?.kill();
   }
 }
