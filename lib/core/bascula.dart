@@ -80,11 +80,6 @@ function Pedir($sp, $q) {
   if ($q -eq 'ENQ') { $sp.Write([string][char]5) } elseif ($q -ne '') { $sp.Write($q) }
   Start-Sleep -Milliseconds 300
   $s = $sp.ReadExisting()
-  # Si la respuesta llego cortada (sin fin de linea), espera el resto.
-  for ($i = 0; $i -lt 4 -and $s -ne '' -and $s -notmatch '[\r\n\x03]\s*$'; $i++) {
-    Start-Sleep -Milliseconds 60
-    $s += $sp.ReadExisting()
-  }
   return ($s -replace '[\x00-\x1F]', ' ')
 }
 function Vivo { if ($padre -gt 0 -and -not (Get-Process -Id $padre -ErrorAction SilentlyContinue)) { exit } }
@@ -272,19 +267,24 @@ class LectorBascula {
         }
       });
       // Errores de PowerShell: se muestran para saber qué pasa.
+      var errores = '';
       pr.stderr.transform(utf8.decoder).listen((t) {
+        errores += t;
         if (identical(_proc, pr) && t.trim().isNotEmpty && peso.value == null) {
           estado.value = 'Error al leer la báscula: ${t.trim().split('\n').first}';
         }
       });
-      unawaited(pr.exitCode.then((_) {
+      unawaited(pr.exitCode.then((codigo) {
         if (!identical(_proc, pr)) return;
         _proc = null;
-        // Se cerró sola mientras se usa: se vuelve a conectar.
+        // Se cerró sola: se dice por qué (para poder corregirlo) y, si se
+        // está usando, se vuelve a conectar en unos segundos.
+        final motivo = errores.trim().split('\n').where((l) => l.trim().isNotEmpty).take(2).join(' ');
+        estado.value = 'La lectura de la báscula se cerró (código $codigo)${motivo.isEmpty ? '' : ': $motivo'}';
         if (_usuarios > 0) {
           final cfg = _config;
           _config = null;
-          if (cfg != null) Timer(const Duration(seconds: 2), () => _reconectar(cfg));
+          if (cfg != null) Timer(const Duration(seconds: 6), () => _reconectar(cfg));
         }
       }));
       // Vigía: si en 10 segundos no llega nada, se reinicia la lectura.
