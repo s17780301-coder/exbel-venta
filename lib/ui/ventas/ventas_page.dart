@@ -1037,7 +1037,7 @@ class _VentasPageState extends State<VentasPage> {
                           false
                         ),
                         (Text(formatoPesos(r.precioUnitarioCentavos), style: num), flex[2], true),
-                        (Text(formatoCantidad(r.cantidad), style: num.copyWith(fontWeight: FontWeight.w700)), flex[3], true),
+                        (Text((r.producto?.esGranel ?? false) ? r.cantidad.toStringAsFixed(3) : formatoCantidad(r.cantidad), style: num.copyWith(fontWeight: FontWeight.w700)), flex[3], true),
                         (Text(formatoPesos(r.importeCentavos), style: num.copyWith(fontWeight: FontWeight.w700)), flex[4], true),
                         (
                           Text(r.existencia == null ? '—' : formatoCantidad(r.existencia! - r.cantidad),

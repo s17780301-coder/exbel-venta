@@ -73,7 +73,8 @@ class _GranelState extends State<_Granel> {
       if ((v - antes).abs() <= 0.005 || v < 0.010) return;
       setState(() => _siguePeso = true);
     }
-    _cant.text = v <= 0 ? '' : formatoCantidad(v);
+    // Siempre con 3 decimales, igual que la báscula (0.210, no 0.21).
+    _cant.text = v <= 0 ? '' : v.toStringAsFixed(3);
     _cant.selection = TextSelection.collapsed(offset: _cant.text.length);
     _desdeCantidad(_cant.text);
   }
@@ -100,7 +101,7 @@ class _GranelState extends State<_Granel> {
       _cant.text = '';
       return;
     }
-    _cant.text = formatoCantidad((i / widget.p.precioCentavos * 1000).round() / 1000);
+    _cant.text = ((i / widget.p.precioCentavos * 1000).round() / 1000).toStringAsFixed(3);
   }
 
   bool _cerrado = false;
