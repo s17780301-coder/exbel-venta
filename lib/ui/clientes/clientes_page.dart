@@ -48,6 +48,10 @@ class _ClientesPageState extends State<ClientesPage> {
   /// Filtro de movimientos: 'liquidacion' (desde la última vez que quedó en
   /// cero), '30' (últimos 30 días) o 'todos'.
   String _filtro = 'liquidacion';
+
+  /// Con un cliente elegido, la lista de clientes se esconde y el estado de
+  /// cuenta ocupa toda la pantalla (como en el sistema anterior).
+  bool _verLista = true;
   MovimientoCuenta? _mov;
   Venta? _venta;
   List<LineaVendida> _lineas = [];
@@ -96,6 +100,7 @@ class _ClientesPageState extends State<ClientesPage> {
     if (!mounted) return;
     final cambio = _sel?.id != c?.id;
     setState(() {
+      if (cambio && c != null) _verLista = false;
       _sel = c;
       _cuenta = cuenta.reversed.toList();
       _desde = desde;
@@ -268,7 +273,7 @@ class _ClientesPageState extends State<ClientesPage> {
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
+        if (_sel == null || _verLista) SizedBox(
           width: 420,
           child: Container(
             decoration: const BoxDecoration(color: Color(0xFFFCFCFD), border: Border(right: BorderSide(color: Color(0xFFE3E1EE)))),
@@ -360,7 +365,7 @@ class _ClientesPageState extends State<ClientesPage> {
             ]),
           ),
         ),
-        const SizedBox(width: 16),
+        if (_sel == null || _verLista) const SizedBox(width: 16),
         Expanded(child: _panel()),
       ]),
     );
@@ -378,7 +383,15 @@ class _ClientesPageState extends State<ClientesPage> {
       color: ExColor.blanco,
       padding: const EdgeInsets.all(18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('ESTADO DE CUENTA', style: ExTexto.titulo(16, color: ExColor.indigo)),
+        Row(children: [
+          Text('ESTADO DE CUENTA', style: ExTexto.titulo(16, color: ExColor.indigo)),
+          const Spacer(),
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _verLista = !_verLista),
+            icon: Icon(_verLista ? Icons.fullscreen : Icons.people_alt_outlined),
+            label: Text(_verLista ? 'Ver más grande' : 'Cambiar de cliente'),
+          ),
+        ]),
         const SizedBox(height: 10),
         Row(children: [
           ExAvatar(c.nombre, size: 52),
