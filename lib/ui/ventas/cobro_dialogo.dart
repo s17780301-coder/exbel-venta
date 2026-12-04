@@ -162,6 +162,24 @@ class _CobroState extends State<_Cobro> {
     }
   }
 
+  /// Al cambiar la forma de pago el cursor va al primer campo de esa forma
+  /// (o a la ventana si no tiene campos), para que Enter siga cobrando.
+  void _cambiarForma(_Forma f) {
+    setState(() => _forma = f);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final campos = _fondo.traversalDescendants
+          .where((n) => n.canRequestFocus && n.context?.findAncestorWidgetOfExactType<EditableText>() != null)
+          .toList()
+        ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
+      if (campos.isEmpty) return _fondo.requestFocus();
+      final c = campos.first;
+      c.requestFocus();
+      final t = c.context?.findAncestorWidgetOfExactType<EditableText>()?.controller;
+      if (t != null) t.selection = TextSelection(baseOffset: 0, extentOffset: t.text.length);
+    });
+  }
+
   Future<void> _terminar(bool imprimir) async {
     final (pago, error) = _armarPago();
     if (pago == null) return aviso(context, error!);
@@ -220,8 +238,13 @@ class _CobroState extends State<_Cobro> {
   Widget build(BuildContext context) {
     // Si nada de la ventana tiene el foco (Crédito, Tarjeta…), lo toma la
     // ventana misma para que F1, F2, F4 y ESC respondan.
+    // Se revisa un momento después: primero deben tomar el foco los campos
+    // con autofocus (Pagó con); si se hacía antes, les ganaba el foco y Enter
+    // dejaba de cobrar.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false) && !_fondo.hasFocus) _fondo.requestFocus();
+      Future<void>.delayed(const Duration(milliseconds: 250), () {
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? false) && !_fondo.hasFocus) _fondo.requestFocus();
+      });
     });
     final formas = [
       _Forma.efectivo,
@@ -240,7 +263,20 @@ class _CobroState extends State<_Cobro> {
       // Siempre hay algo con el foco dentro de la ventana: así F1, F2, F4 y
       // ESC funcionan también en Crédito y Tarjeta (donde no hay campo para
       // escribir y el foco se quedaba afuera).
-      child: Focus(focusNode: _fondo, child: Dialog(
+      child: Focus(
+          focusNode: _fondo,
+          // Enter cuando la ventana misma tiene el foco (Tarjeta, Crédito):
+          // cobrar e imprimir, igual que en Efectivo.
+          onKeyEvent: (n, e) {
+            if (e is KeyDownEvent &&
+                FocusManager.instance.primaryFocus == _fondo &&
+                (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+              _terminar(true);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Dialog(
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
           width: anchoDialogo(context, 1040),
@@ -319,7 +355,7 @@ class _CobroState extends State<_Cobro> {
     final sel = _forma == f;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () => setState(() => _forma = f),
+      onTap: () => _cambiarForma(f),
       child: Container(
         width: 112,
         padding: const EdgeInsets.symmetric(vertical: 12),
