@@ -25,8 +25,8 @@ class InventarioPage extends StatefulWidget {
 
 const _vistas = [
   ('Agregar mercancía', Icons.add_box_outlined),
-  ('Modificar producto', Icons.edit_note_rounded),
   ('Ajustar (conteo)', Icons.tune),
+  ('Modificar producto', Icons.edit_note_rounded),
   ('Salidas y mermas', Icons.outbox_outlined),
   ('Bajos en inventario', Icons.warning_amber_outlined),
   ('Pedido sugerido', Icons.shopping_cart_outlined),
@@ -67,8 +67,8 @@ class _InventarioPageState extends State<InventarioPage> {
           padding: const EdgeInsets.all(20),
           child: switch (_vista) {
             0 => const _Movimiento(tipo: 'Entrada'),
-            1 => const _Modificar(),
-            2 => const _Movimiento(tipo: 'Ajuste'),
+            1 => const _Movimiento(tipo: 'Ajuste'),
+            2 => const _Modificar(),
             3 => const _Movimiento(tipo: 'Salida'),
             4 => const _Bajos(pedido: false),
             5 => const _Bajos(pedido: true),
