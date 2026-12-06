@@ -158,10 +158,20 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
       LogicalKeyboardKey.f2: 1,
       LogicalKeyboardKey.f4: 3,
     };
-    // F3 (o Ctrl+N), en cualquier pantalla: ventana rápida de productos.
+    // F3: producto nuevo. Ctrl+N: ventana rápida para agregar o eliminar.
     // El mayoreo del renglón seleccionado está en Ctrl+M (Ventas).
     final ctrlN = HardwareKeyboard.instance.isControlPressed && e.logicalKey == LogicalKeyboardKey.keyN;
-    if (ctrlN || e.logicalKey == LogicalKeyboardKey.f3) {
+    // F3: ficha de producto nuevo (código, descripción, se vende por,
+    // precios, mayoreo, departamento e inventario).
+    if (e.logicalKey == LogicalKeyboardKey.f3) {
+      autorizar(context, Permiso.productos).then((ok) async {
+        if (!ok || !mounted) return;
+        if (await editarProducto(context, null)) avisarCambio();
+        _volverAlCodigo();
+      });
+      return true;
+    }
+    if (ctrlN) {
       if (_esEmpleado) {
         autorizar(context, Permiso.productos).then((ok) {
           if (ok && mounted) productosRapido(context).then((_) => _volverAlCodigo());

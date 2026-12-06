@@ -281,7 +281,22 @@ class _FormState extends State<_Form> {
                 onSelectionChanged: (s) => setState(() => _tipo = s.first),
               ),
             ]),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
+            _titulo('Precios'),
+            _fila([
+              CampoNumero(controller: _costo, etiqueta: 'Precio de costo', onChanged: _desdeGanancia),
+              CampoNumero(controller: _ganancia, etiqueta: 'Ganancia (%)', onChanged: _desdeGanancia),
+              CampoNumero(
+                  controller: _precio,
+                  etiqueta: _tipo == 'granel' ? 'Precio venta por kg' : 'Precio de venta',
+                  ayuda: 'Con impuestos incluidos',
+                  onChanged: _desdePrecio),
+            ]),
+            _fila([
+              CampoNumero(controller: _mayoreo, etiqueta: 'Precio de mayoreo', ayuda: 'Vacío = no tiene'),
+              CampoNumero(controller: _desde, etiqueta: 'Mayoreo automático desde', ayuda: 'Piezas. Vacío = solo con F11'),
+              const SizedBox.shrink(),
+            ]),
             Row(children: [
               Expanded(
                 child: DropdownButtonFormField<String?>(
@@ -305,21 +320,6 @@ class _FormState extends State<_Form> {
               ),
             ]),
             const SizedBox(height: 8),
-            _titulo('Precios'),
-            _fila([
-              CampoNumero(controller: _costo, etiqueta: 'Precio de costo', onChanged: _desdeGanancia),
-              CampoNumero(controller: _ganancia, etiqueta: 'Ganancia (%)', onChanged: _desdeGanancia),
-              CampoNumero(
-                  controller: _precio,
-                  etiqueta: _tipo == 'granel' ? 'Precio venta por kg' : 'Precio de venta',
-                  ayuda: 'Con impuestos incluidos',
-                  onChanged: _desdePrecio),
-            ]),
-            _fila([
-              CampoNumero(controller: _mayoreo, etiqueta: 'Precio de mayoreo', ayuda: 'Vacío = no tiene'),
-              CampoNumero(controller: _desde, etiqueta: 'Mayoreo automático desde', ayuda: 'Piezas. Vacío = solo con F11'),
-              const SizedBox.shrink(),
-            ]),
             _titulo('Impuestos'),
             Row(children: [
               const Text('IVA:  '),
