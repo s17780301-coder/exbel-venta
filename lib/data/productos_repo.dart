@@ -129,14 +129,6 @@ class ProductosRepo {
   Future<void> registrarBusqueda(String id) =>
       db.rawUpdate('UPDATE productos SET busquedas = busquedas + 1 WHERE id = ?', [id]);
 
-  /// Códigos de barras del catálogo activo (para precargar las fotos).
-  /// Primero los más vendidos/buscados.
-  Future<List<String>> codigosDeBarras() async {
-    final filas = await db.rawQuery(
-        "SELECT codigo FROM productos WHERE activo = 1 AND length(codigo) BETWEEN 8 AND 14 ORDER BY busquedas DESC, descripcion");
-    return [for (final f in filas) (f['codigo'] as String?) ?? ''].where((c) => RegExp(r'^\d{8,14}$').hasMatch(c)).toList();
-  }
-
   Future<int> contar() async =>
       (await db.rawQuery('SELECT COUNT(*) AS n FROM productos WHERE activo = 1')).first['n'] as int;
 

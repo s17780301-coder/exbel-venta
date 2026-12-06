@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/formato.dart';
-import '../../core/fotos.dart';
 import '../../core/ids.dart';
 import '../../core/texto.dart';
 import '../../data/ajustes_repo.dart';
@@ -11,7 +10,6 @@ import '../../data/repos.dart';
 import '../../models/modelos.dart';
 import '../comun/dialogos.dart';
 import '../comun/enter_avanza.dart';
-import '../comun/foto_producto.dart';
 import '../sesion.dart';
 import '../tema/tema.dart';
 import '../ventas/buscar_producto.dart';
@@ -223,7 +221,6 @@ class _FormState extends State<_Form> {
           existenciaInicial: p == null ? (leerCantidad(_existencia.text) ?? 0) : 0, cajeroId: sesion.cajero?.id);
       if (_tipo == 'kit') await repos.productos.guardarComponentes(nuevo.id, _componentes);
     });
-    if (ok && p != null && p!.codigo != nuevo.codigo) await Fotos.instancia.cambiarCodigo(p!.codigo, nuevo.codigo);
     if (ok && mounted) Navigator.pop(context, true);
   }
 
@@ -308,9 +305,6 @@ class _FormState extends State<_Form> {
               ),
             ]),
             const SizedBox(height: 8),
-            _titulo('Foto'),
-            ListenableBuilder(listenable: _codigo, builder: (_, __) => EditorFoto(codigo: () => _codigo.text)),
-            const SizedBox(height: 14),
             _titulo('Precios'),
             _fila([
               CampoNumero(controller: _costo, etiqueta: 'Precio de costo', onChanged: _desdeGanancia),
