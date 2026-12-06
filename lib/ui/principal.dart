@@ -158,13 +158,9 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
       LogicalKeyboardKey.f2: 1,
       LogicalKeyboardKey.f4: 3,
     };
-    // F3 en Ventas: precio de mayoreo al renglón seleccionado.
-    // Ctrl+N (y F3 en las demás pantallas): ventana rápida de productos.
+    // F3 (o Ctrl+N), en cualquier pantalla: ventana rápida de productos.
+    // El mayoreo del renglón seleccionado está en Ctrl+M (Ventas).
     final ctrlN = HardwareKeyboard.instance.isControlPressed && e.logicalKey == LogicalKeyboardKey.keyN;
-    if (e.logicalKey == LogicalKeyboardKey.f3 && _actual == 0) {
-      teclasVentas.value = e;
-      return true;
-    }
     if (ctrlN || e.logicalKey == LogicalKeyboardKey.f3) {
       if (_esEmpleado) {
         autorizar(context, Permiso.productos).then((ok) {
@@ -204,7 +200,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
         ].contains(k) ||
         (e.physicalKey == PhysicalKeyboardKey.numpadDecimal && k == LogicalKeyboardKey.delete) ||
         ((esMasOMenos(e) != 0 || k == LogicalKeyboardKey.delete) && codigoVentasVacio()) ||
-        (ctrl && [LogicalKeyboardKey.keyP, LogicalKeyboardKey.keyD, LogicalKeyboardKey.keyB, LogicalKeyboardKey.keyF, LogicalKeyboardKey.keyR].contains(k));
+        (ctrl && [LogicalKeyboardKey.keyP, LogicalKeyboardKey.keyD, LogicalKeyboardKey.keyB, LogicalKeyboardKey.keyF, LogicalKeyboardKey.keyR, LogicalKeyboardKey.keyM].contains(k));
   }
 
   bool get _esEmpleado => sesion.cajero?.empleado ?? false;
