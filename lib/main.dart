@@ -24,6 +24,7 @@ import 'ui/comun/ex_widgets.dart';
 import 'ui/principal.dart' show limpiarCapturaVentas;
 import 'ui/tema/tema.dart';
 import 'ui/zoom.dart';
+import 'core/fotos.dart';
 import 'data/ajustes_repo.dart';
 
 Future<void> main() async {
@@ -163,12 +164,23 @@ class _ArranqueState extends State<_Arranque> {
       if (simbolo.trim().isNotEmpty) simboloMoneda = simbolo.trim();
       final z = repos.ajustes.numero(Ajuste.zoom);
       if (z >= 0.8 && z <= 2) zoomPantalla.value = z;
+      // Fotos de productos: las guardadas se ven al instante; las que faltan
+      // se bajan en segundo plano, sin estorbar.
+      unawaited(_fotos());
       await _presentacion;
       if (mounted) setState(() => _listo = true);
     } catch (e, s) {
       await _registrarError('$e\n$s');
       if (mounted) setState(() => _error = '$e');
     }
+  }
+
+  Future<void> _fotos() async {
+    try {
+      await Fotos.instancia.iniciar();
+      await Future<void>.delayed(const Duration(seconds: 20));
+      Fotos.instancia.precargar(await repos.productos.codigosDeBarras());
+    } catch (_) {}
   }
 
   @override

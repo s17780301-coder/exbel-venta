@@ -8,12 +8,14 @@ import '../../core/bascula.dart';
 import '../../core/cajon.dart';
 import '../../core/errores.dart';
 import '../../core/formato.dart';
+import '../../core/fotos.dart';
 import '../../core/tickets.dart';
 import '../../data/ajustes_repo.dart';
 import '../../data/repos.dart';
 import '../../models/modelos.dart';
 import '../comun/dialogos.dart';
 import '../comun/ex_ui.dart';
+import '../comun/foto_producto.dart';
 import '../config/config_page.dart' show versionExBel;
 import '../comun/impresion.dart';
 import '../comun/actualizacion_ui.dart' show ventaEnCurso;
@@ -494,6 +496,7 @@ class _VentasPageState extends State<VentasPage> {
 
   Future<void> _agregar(Producto p, {double? cantidad}) async {
     _fijarVivo();
+    Fotos.instancia.pedir(p.codigo, urgente: true);
     granelDesdeBascula = false;
     if (cantidad != null && !await _cantidadValida(p, cantidad)) return _enfocar();
     // Granel sin cantidad: se pregunta por peso o por importe.
@@ -1011,7 +1014,7 @@ class _VentasPageState extends State<VentasPage> {
                         (Text(r.codigo, style: num.copyWith(color: ExEstilo.texto2)), flex[0], false),
                         (
                           Row(children: [
-                            AvatarColor(dep, tamano: 34, redondo: false),
+                            FotoProducto(r.codigo, tamano: 40, sustituto: AvatarColor(dep, tamano: 34, redondo: false)),
                             const SizedBox(width: 12),
                             Flexible(
                               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1085,6 +1088,45 @@ class _VentasPageState extends State<VentasPage> {
       ),
       const _Reloj(),
     ]);
+  }
+
+  /// Foto grande del renglón seleccionado (si tiene). Si no cabe, no se muestra.
+  Widget _fotoSeleccion() {
+    final i = _t.seleccion;
+    final r = i >= 0 && i < _t.renglones.length ? _t.renglones[i] : null;
+    if (r == null || r.codigo.isEmpty) return const SizedBox();
+    return ValueListenableBuilder<int>(
+      valueListenable: Fotos.instancia.cambios,
+      builder: (context, _, __) {
+        final f = Fotos.instancia.archivo(r.codigo);
+        if (f == null) return const SizedBox();
+        return LayoutBuilder(builder: (context, c) {
+          if (c.maxHeight < 110) return const SizedBox();
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: ExEstilo.linea),
+              ),
+              child: Column(children: [
+                Expanded(
+                  child: Image.file(f, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, __, ___) => const SizedBox()),
+                ),
+                const SizedBox(height: 6),
+                Text(r.descripcion,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ExColor.tinta)),
+              ]),
+            ),
+          );
+        });
+      },
+    );
   }
 
   Widget _panelCobro() {
@@ -1241,7 +1283,8 @@ class _VentasPageState extends State<VentasPage> {
             ]),
           ]),
         ),
-        const Spacer(),
+        // Foto del producto seleccionado, en el espacio libre.
+        Expanded(child: _fotoSeleccion()),
         // Acciones
         Row(children: [
           Expanded(child: BotonAccion(icono: Icons.print_rounded, texto: 'Reimprimir último ticket', tecla: 'Ctrl+R', tono: Tono.azul, onTap: () => y(_reimprimir))),
