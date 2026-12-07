@@ -9,6 +9,7 @@ import '../../core/actualizador.dart';
 import '../../core/bascula.dart';
 import '../../core/cajon.dart';
 import '../../core/db.dart';
+import '../../core/fotos.dart';
 import '../../core/licencia.dart';
 import '../../core/formato.dart';
 import '../../core/tickets.dart';
@@ -31,7 +32,7 @@ import '../sesion.dart';
 import '../tema/tema.dart';
 import '../zoom.dart';
 
-const versionExBel = '0.16.3';
+const versionExBel = '0.17.0';
 
 /// Configuración de la tienda.
 class ConfigPage extends StatefulWidget {
@@ -707,6 +708,14 @@ class _Actualizaciones extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _titulo('Actualizaciones'),
       ListTile(leading: const Icon(Icons.info_outline), title: const Text('Versión instalada'), subtitle: Text(versionExBel)),
+      ValueListenableBuilder<int>(
+        valueListenable: Fotos.instancia.cambios,
+        builder: (_, __, ___) => ListTile(
+          leading: const Icon(Icons.photo_library_outlined),
+          title: Text('Fotos de productos: ${Fotos.instancia.cantidad} en esta computadora'),
+          subtitle: const Text('Se bajan solas del catálogo de exBel. Muchas vienen de Open Food Facts (licencia CC BY-SA).'),
+        ),
+      ),
       const Text('exBel venta revisa solo si hay versión nueva cada vez que se abre y muestra una franja verde para instalarla. '
           'Tus datos se conservan.', style: TextStyle(color: ExColor.texto2)),
       const SizedBox(height: 12),
