@@ -32,7 +32,7 @@ import '../sesion.dart';
 import '../tema/tema.dart';
 import '../zoom.dart';
 
-const versionExBel = '0.17.2';
+const versionExBel = '0.17.3';
 
 /// Configuración de la tienda.
 class ConfigPage extends StatefulWidget {

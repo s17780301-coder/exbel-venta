@@ -58,7 +58,18 @@ class _VentasPageState extends State<VentasPage> {
   final _tickets = <Ticket>[for (var n = 1; n <= maxTickets; n++) Ticket('Ticket $n')];
   int _actual = 0;
   final _codigo = TextEditingController();
-  final _focoCodigo = FocusNode();
+  late final _focoCodigo = FocusNode(onKeyEvent: _flechasCodigo);
+
+  /// ↑ / ↓ en el campo de código: suben y bajan por los renglones del ticket
+  /// (sostenidas siguen avanzando).
+  KeyEventResult _flechasCodigo(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    if (k != LogicalKeyboardKey.arrowUp && k != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
+    if (_ocupado || _t.renglones.isEmpty) return KeyEventResult.handled;
+    _mover(k == LogicalKeyboardKey.arrowDown ? 1 : -1);
+    return KeyEventResult.handled;
+  }
   final _scroll = ScrollController();
   List<Producto> _favoritos = [];
   Venta? _ultima;
@@ -67,6 +78,9 @@ class _VentasPageState extends State<VentasPage> {
   /// peso y el importe suben solos. Se fija al agregar otro producto, cobrar,
   /// cambiar la cantidad a mano o vaciar la báscula.
   Renglon? _vivo;
+
+  /// Alto de cada renglón del ticket.
+  static const _altoRenglon = 68.0;
   double _vivoPeso = 0;
   Timer? _vivoEspera;
   bool _ocupado = false;
@@ -262,10 +276,6 @@ class _VentasPageState extends State<VentasPage> {
       _varios();
     } else if (k == LogicalKeyboardKey.delete) {
       if (_codigo.text.isEmpty) _borrarSeleccion();
-    } else if (k == LogicalKeyboardKey.arrowUp) {
-      _mover(-1);
-    } else if (k == LogicalKeyboardKey.arrowDown) {
-      _mover(1);
     } else if (esMasOMenos(e) != 0) {
       if (_codigo.text.isEmpty) _sumar(esMasOMenos(e), sostenida: e is KeyRepeatEvent);
     } else if (ctrl && k == LogicalKeyboardKey.keyP) {
@@ -281,8 +291,24 @@ class _VentasPageState extends State<VentasPage> {
 
   void _mover(int d) {
     if (_t.renglones.isEmpty) return;
-    setState(() => _t.seleccion = (_t.seleccion + d).clamp(0, _t.renglones.length - 1));
+    final n = _t.renglones.length;
+    final actual = _t.seleccion;
+    setState(() => _t.seleccion = actual < 0 || actual >= n ? (d > 0 ? 0 : n - 1) : (actual + d).clamp(0, n - 1));
+    _verSeleccion();
   }
+
+  /// Desplaza la lista para que el renglón seleccionado quede a la vista.
+  void _verSeleccion() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scroll.hasClients) return;
+        final pos = _scroll.position;
+        final arriba = _altoRenglon * _t.seleccion;
+        final abajo = arriba + _altoRenglon;
+        if (arriba < pos.pixels) {
+          _scroll.jumpTo(arriba.clamp(0.0, pos.maxScrollExtent));
+        } else if (abajo > pos.pixels + pos.viewportDimension) {
+          _scroll.jumpTo((abajo - pos.viewportDimension).clamp(0.0, pos.maxScrollExtent));
+        }
+      });
 
   void _sumar(int d, {bool sostenida = false}) {
     if ((_t.seleccion < 0 || _t.seleccion >= _t.renglones.length) && _t.renglones.isNotEmpty) {
@@ -533,7 +559,7 @@ class _VentasPageState extends State<VentasPage> {
 
   void _alFinal() => WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) {
-          final alto = 52.0 * _t.seleccion;
+          final alto = _altoRenglon * _t.seleccion;
           _scroll.animateTo(alto.clamp(0.0, _scroll.position.maxScrollExtent),
               duration: const Duration(milliseconds: 120), curve: Curves.easeOut);
         }
@@ -971,7 +997,7 @@ class _VentasPageState extends State<VentasPage> {
               textAlign: der ? TextAlign.right : TextAlign.left,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ExEstilo.texto2, letterSpacing: 0.4)),
         );
-    const num = TextStyle(fontSize: 15, fontFeatures: [FontFeature.tabularFigures()], color: ExColor.tinta);
+    const num = TextStyle(fontSize: 18, fontFeatures: [FontFeature.tabularFigures()], color: ExColor.tinta);
     return Tarjeta(
       child: Column(children: [
         Container(
@@ -1005,7 +1031,7 @@ class _VentasPageState extends State<VentasPage> {
               : ListView.builder(
                   controller: _scroll,
                   itemCount: _t.renglones.length,
-                  itemExtent: 56,
+                  itemExtent: _altoRenglon,
                   itemBuilder: (_, i) {
                     final r = _t.renglones[i];
                     final sel = i == _t.seleccion;
@@ -1020,7 +1046,7 @@ class _VentasPageState extends State<VentasPage> {
                         (Text(r.codigo, style: num.copyWith(color: ExEstilo.texto2)), flex[0], false),
                         (
                           Row(children: [
-                            FotoProducto(r.codigo, tamano: 40, sustituto: AvatarColor(dep, tamano: 34, redondo: false)),
+                            FotoProducto(r.codigo, tamano: 50, sustituto: AvatarColor(dep, tamano: 42, redondo: false)),
                             const SizedBox(width: 12),
                             Flexible(
                               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1028,7 +1054,7 @@ class _VentasPageState extends State<VentasPage> {
                                   Flexible(
                                     child: Text(r.descripcion,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: ExColor.tinta)),
+                                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: ExColor.tinta)),
                                   ),
                                   for (final e in etiquetas)
                                     Container(
@@ -1038,7 +1064,7 @@ class _VentasPageState extends State<VentasPage> {
                                       child: Text(e, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Tono.verde.color)),
                                     ),
                                 ]),
-                                Text(dep, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: ExEstilo.texto2)),
+                                Text(dep, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: ExEstilo.texto2)),
                               ]),
                             ),
                           ]),

@@ -205,8 +205,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     return [
           LogicalKeyboardKey.f5, LogicalKeyboardKey.f6, LogicalKeyboardKey.f7, LogicalKeyboardKey.f8,
           LogicalKeyboardKey.f9, LogicalKeyboardKey.f10, LogicalKeyboardKey.f11, LogicalKeyboardKey.f12,
-          LogicalKeyboardKey.insert, LogicalKeyboardKey.arrowUp,
-          LogicalKeyboardKey.arrowDown,
+          LogicalKeyboardKey.insert,
         ].contains(k) ||
         (e.physicalKey == PhysicalKeyboardKey.numpadDecimal && k == LogicalKeyboardKey.delete) ||
         ((esMasOMenos(e) != 0 || k == LogicalKeyboardKey.delete) && codigoVentasVacio()) ||
