@@ -159,7 +159,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
       LogicalKeyboardKey.f4: 3,
     };
     // F3: producto nuevo. Ctrl+N: ventana rápida para agregar o eliminar.
-    // El mayoreo del renglón seleccionado está en Ctrl+M (Ventas).
+    // Mayoreo en Ventas: F11 al renglón seleccionado, Ctrl+M a toda la venta.
     final ctrlN = HardwareKeyboard.instance.isControlPressed && e.logicalKey == LogicalKeyboardKey.keyN;
     // F3: ficha de producto nuevo (código, descripción, se vende por,
     // precios, mayoreo, departamento e inventario).

@@ -32,7 +32,7 @@ import '../sesion.dart';
 import '../tema/tema.dart';
 import '../zoom.dart';
 
-const versionExBel = '0.17.0';
+const versionExBel = '0.17.1';
 
 /// Configuración de la tienda.
 class ConfigPage extends StatefulWidget {
@@ -1433,7 +1433,7 @@ class _Acerca extends StatelessWidget {
       const SizedBox(height: 8),
       const Text('F1 Ventas · F2 Clientes · F4 Inventario · Ctrl+N alta rápida de productos\n'
           'En ventas: F5 cambiar ticket · F6 nuevo ticket · F7 entradas · F8 salidas · F9 verificador · '
-          'F10 buscador universal (productos, clientes y folios, en cualquier pantalla) · F3 producto nuevo · Ctrl+M mayoreo al renglón · F11 mayoreo a toda la venta · F12 cobrar · INS varios · Ctrl+P artículo común · Ctrl+D descuento · '
+          'F10 buscador universal (productos, clientes y folios, en cualquier pantalla) · F3 producto nuevo · F11 mayoreo al renglón · Ctrl+M mayoreo a toda la venta · F12 cobrar · INS varios · Ctrl+P artículo común · Ctrl+D descuento · '
           'Ctrl+B ventas del día · Supr borrar · + y − cambian la cantidad del artículo seleccionado\n'
           'Al cobrar: F1 cobrar e imprimir · F2 solo cobrar · Esc cancelar'),
     ]);

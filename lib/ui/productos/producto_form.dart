@@ -297,7 +297,7 @@ class _FormState extends State<_Form> {
             ]),
             _fila([
               CampoNumero(controller: _mayoreo, etiqueta: 'Precio de mayoreo', ayuda: 'Vacío = no tiene'),
-              CampoNumero(controller: _desde, etiqueta: 'Mayoreo automático desde', ayuda: 'Piezas. Vacío = solo con F11'),
+              CampoNumero(controller: _desde, etiqueta: 'Mayoreo automático desde', ayuda: 'Piezas. Vacío = solo con F11 o Ctrl+M'),
               const SizedBox.shrink(),
             ]),
             Row(children: [

@@ -245,9 +245,9 @@ class _VentasPageState extends State<VentasPage> {
     } else if (k == LogicalKeyboardKey.f10 || (ctrl && k == LogicalKeyboardKey.keyF)) {
       _buscar();
     } else if (k == LogicalKeyboardKey.f11) {
-      _mayoreo();
-    } else if (ctrl && k == LogicalKeyboardKey.keyM) {
       _mayoreoRenglon();
+    } else if (ctrl && k == LogicalKeyboardKey.keyM) {
+      _mayoreo();
     } else if (k == LogicalKeyboardKey.f9) {
       _verificador();
     } else if (k == LogicalKeyboardKey.f7) {
@@ -593,7 +593,7 @@ class _VentasPageState extends State<VentasPage> {
     _enfocar();
   }
 
-  /// Ctrl+M: precio de mayoreo solo al renglón seleccionado (otra vez Ctrl+M lo
+  /// F11: precio de mayoreo solo al renglón seleccionado (otra vez F11 lo
   /// regresa al precio normal).
   void _mayoreoRenglon() {
     if (_t.renglones.isEmpty) return;
@@ -610,6 +610,7 @@ class _VentasPageState extends State<VentasPage> {
     _enfocar();
   }
 
+  /// Ctrl+M: precio de mayoreo a toda la venta (otra vez Ctrl+M lo quita).
   void _mayoreo() {
     if (_t.renglones.isEmpty) return;
     final activar = !_t.renglones.any((r) => r.mayoreoManual);
@@ -1077,8 +1078,8 @@ class _VentasPageState extends State<VentasPage> {
           Atajo('Supr', 'Quitar', () => y(_borrarSeleccion)),
           Atajo('INS', 'Varios', () => y(_varios)),
           Atajo('Ctrl+P', 'Art. común', () => y(_comun)),
-          Atajo('Ctrl+M', 'Mayoreo renglón', () => y(_mayoreoRenglon)),
-          Atajo('F11', 'Mayoreo todo', () => y(_mayoreo)),
+          Atajo('F11', 'Mayoreo renglón', () => y(_mayoreoRenglon)),
+          Atajo('Ctrl+M', 'Mayoreo todo', () => y(_mayoreo)),
           Atajo('F7', 'Entrada', () => y(() => _movimientoCaja('entrada'))),
           Atajo('F8', 'Salida', () => y(() => _movimientoCaja('salida'))),
           Atajo('F9', 'Verificador', () => y(_verificador)),
