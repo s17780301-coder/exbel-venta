@@ -506,10 +506,15 @@ class _VentasPageState extends State<VentasPage> {
     }
     cantidad ??= 1;
     final existente = _t.renglones.where((r) => r.producto?.id == p.id && r.precioManualCentavos == null).firstOrNull;
-    if (existente != null && !p.esGranel) {
-      if (!_hayExistencia(existente, existente.cantidad + cantidad)) return _enfocar();
+    // El mismo producto se junta en su renglón; en granel se suma el peso
+    // (ese renglón ya no sigue a la báscula: queda la suma).
+    if (existente != null) {
+      final suma = p.esGranel
+          ? ((existente.cantidad + cantidad) * 1000).roundToDouble() / 1000
+          : existente.cantidad + cantidad;
+      if (!_hayExistencia(existente, suma)) return _enfocar();
       setState(() {
-        existente.cantidad += cantidad!;
+        existente.cantidad = suma;
         _t.seleccion = _t.renglones.indexOf(existente);
       });
     } else {
