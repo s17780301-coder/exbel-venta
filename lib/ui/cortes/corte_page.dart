@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/db.dart';
+import '../../core/respaldo_nube.dart';
 import '../../core/formato.dart';
 import '../../core/tickets.dart';
 import '../../data/ajustes_repo.dart';
@@ -109,6 +111,8 @@ class _CortePageState extends State<CortePage> {
     if (fondo == null || !mounted) return;
     final dif = await repos.caja.cerrarTurno(t.id, contado, fondoSiguienteCentavos: fondo);
     await respaldoAutomatico(repos.db);
+    // Copia también a la nube de exBel, sin esperar.
+    unawaited(RespaldoNube.instancia.subir(repos.db, forzar: true));
     if (!mounted) return;
     final corte = await repos.caja.corteTurno(t.id);
     final pdf = await ticketCorte(corte, contadoCentavos: contado, fondoSiguienteCentavos: fondo);

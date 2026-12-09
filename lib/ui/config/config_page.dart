@@ -10,6 +10,7 @@ import '../../core/bascula.dart';
 import '../../core/cajon.dart';
 import '../../core/db.dart';
 import '../../core/fotos.dart';
+import '../../core/respaldo_nube.dart';
 import '../../core/licencia.dart';
 import '../../core/formato.dart';
 import '../../core/tickets.dart';
@@ -32,7 +33,7 @@ import '../sesion.dart';
 import '../tema/tema.dart';
 import '../zoom.dart';
 
-const versionExBel = '0.17.3';
+const versionExBel = '0.18.0';
 
 /// Configuración de la tienda.
 class ConfigPage extends StatefulWidget {
@@ -1094,6 +1095,13 @@ class _Respaldos extends StatelessWidget {
     }
   }
 
+  Future<void> _respaldarNube(BuildContext context) async {
+    if (RespaldoNube.instancia.subiendo) return aviso(context, 'Ya se está subiendo un respaldo.');
+    aviso(context, 'Subiendo respaldo a la nube…');
+    final e = await RespaldoNube.instancia.subir(repos.db, forzar: true);
+    if (context.mounted) aviso(context, e == null ? 'Respaldo guardado en la nube.' : 'No se pudo respaldar en la nube: $e');
+  }
+
   Future<void> _restaurar(BuildContext context) async {
     if (!await confirmar(context, 'Restaurar respaldo',
         'Se reemplazan TODOS los datos actuales por los del respaldo. exBel venta se cerrará y deberás abrirlo de nuevo.',
@@ -1149,12 +1157,29 @@ class _Respaldos extends StatelessWidget {
         titulo: 'Respaldo manual',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Guarda una copia de toda la información en una USB o carpeta. Hazlo al menos una vez por semana.'),
+          const SizedBox(height: 6),
+          ValueListenableBuilder<DateTime?>(
+            valueListenable: RespaldoNube.instancia.ultimo,
+            builder: (_, u, __) => ValueListenableBuilder<String?>(
+              valueListenable: RespaldoNube.instancia.error,
+              builder: (_, e, __) => Text(
+                'Nube de exBel (al cerrar turno y una vez al día): '
+                '${u == null ? 'aún no hay respaldo' : 'último ${formatoFechaHora(u)}'}'
+                '${e == null ? '' : ' · último intento falló: $e'}',
+                style: TextStyle(color: e == null ? ExColor.texto2 : ExColor.rojo),
+              ),
+            ),
+          ),
           const SizedBox(height: 12),
           Wrap(spacing: 10, children: [
             FilledButton.icon(
                 onPressed: () => _respaldar(context), icon: const Icon(Icons.save_alt), label: const Text('Respaldar ahora')),
             OutlinedButton.icon(
                 onPressed: () => _restaurar(context), icon: const Icon(Icons.restore), label: const Text('Restaurar un respaldo')),
+            OutlinedButton.icon(
+                onPressed: () => _respaldarNube(context),
+                icon: const Icon(Icons.cloud_upload_outlined),
+                label: const Text('Respaldar en la nube ahora')),
             TextButton.icon(
               onPressed: () async {
                 final c = p.join((await AppDb.carpeta()).path, 'respaldos');

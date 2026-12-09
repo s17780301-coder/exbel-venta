@@ -20,11 +20,13 @@ import 'data/repos.dart';
 import 'ui/acceso/acceso_page.dart';
 import 'ui/comun/licencia_ui.dart';
 import 'ui/comun/enter_avanza.dart';
+import 'ui/comun/actualizacion_ui.dart' show ventaEnCurso;
 import 'ui/comun/ex_widgets.dart';
 import 'ui/principal.dart' show limpiarCapturaVentas;
 import 'ui/tema/tema.dart';
 import 'ui/zoom.dart';
 import 'core/fotos.dart';
+import 'core/respaldo_nube.dart';
 import 'data/ajustes_repo.dart';
 
 Future<void> main() async {
@@ -167,6 +169,8 @@ class _ArranqueState extends State<_Arranque> {
       // Fotos de productos: las guardadas se ven al instante; las que faltan
       // se bajan en segundo plano, sin estorbar.
       unawaited(_fotos());
+      // Respaldo diario en la nube cuando la caja está libre.
+      unawaited(RespaldoNube.instancia.iniciar(() => repos.db, () => !ventaEnCurso()));
       await _presentacion;
       if (mounted) setState(() => _listo = true);
     } catch (e, s) {
