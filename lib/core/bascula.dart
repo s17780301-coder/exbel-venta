@@ -135,17 +135,28 @@ Future<String> _rutaScript() async {
   return f.path;
 }
 
-Future<Process> _correr(List<String> args) async => Process.start('powershell.exe', [
-      '-NoProfile',
-      '-NonInteractive',
-      '-WindowStyle',
-      'Hidden',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      await _rutaScript(),
-      ...args,
-    ]);
+/// PowerShell se abre SIN ventana (proceso desligado de consola). Con el
+/// modo normal Windows mostraba un instante una ventana negra que le quitaba
+/// el foco a exBel: si en ese momento había una tecla apretada, su "soltar"
+/// se iba a esa ventana y la tecla se quedaba "pegada" en exBel.
+Future<Process> _correr(List<String> args) async {
+  final argumentos = [
+    '-NoProfile',
+    '-NonInteractive',
+    '-WindowStyle',
+    'Hidden',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    await _rutaScript(),
+    ...args,
+  ];
+  try {
+    return await Process.start('powershell.exe', argumentos, mode: ProcessStartMode.detachedWithStdio);
+  } catch (_) {
+    return Process.start('powershell.exe', argumentos);
+  }
+}
 
 /// Puertos COM de la computadora: (COM3, "USB-SERIAL CH340 (COM3)").
 Future<List<(String, String)>> puertosCom() async {
@@ -231,10 +242,10 @@ class LectorBascula {
               ? '${c.puerto} está ocupado por otro programa'
               : 'No se pudo abrir ${c.puerto}';
         }
-      });
-      unawaited(pr.exitCode.then((_) {
+      }, onDone: () {
         if (identical(_proc, pr)) _proc = null;
-      }));
+      });
+      unawaited(pr.stderr.drain<void>());
     } catch (_) {
       estado.value = 'No se pudo iniciar la lectura de la báscula';
     }
@@ -249,8 +260,9 @@ class LectorBascula {
   }
 
   Future<void> _detener() async {
-    _proc?.kill();
+    final pr = _proc;
     _proc = null;
+    if (pr != null) Process.killPid(pr.pid);
     _config = null;
   }
 }

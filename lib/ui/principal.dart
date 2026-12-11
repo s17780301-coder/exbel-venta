@@ -108,6 +108,11 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState estado) {
     // Al volver a exBel desde otro programa, el cursor regresa al código.
+    // Si mientras tanto se soltó una tecla, exBel no se enteró: se vuelve
+    // a leer el estado real del teclado para que ninguna quede "pegada".
+    if (estado == AppLifecycleState.resumed || estado == AppLifecycleState.inactive) {
+      unawaited(HardwareKeyboard.instance.syncKeyboardState());
+    }
     if (estado == AppLifecycleState.resumed && _actual == 0) enfocarVentas();
   }
 
