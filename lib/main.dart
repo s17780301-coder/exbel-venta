@@ -22,7 +22,7 @@ import 'ui/comun/licencia_ui.dart';
 import 'ui/comun/enter_avanza.dart';
 import 'ui/comun/actualizacion_ui.dart' show ventaEnCurso;
 import 'ui/comun/ex_widgets.dart';
-import 'ui/principal.dart' show limpiarCapturaVentas;
+import 'ui/principal.dart' show codigoVentasVacio, esMasOMenos, limpiarCapturaVentas;
 import 'ui/tema/tema.dart';
 import 'ui/zoom.dart';
 import 'core/fotos.dart';
@@ -60,6 +60,7 @@ final _abajo = <PhysicalKeyboardKey, DateTime>{};
 /// la mano sobre el teclado (muchas teclas juntas) o Ctrl + Alt + E.
 bool _teclaEmergencia(KeyEvent e) {
   final ahora = DateTime.now();
+  if (e is KeyRepeatEvent) return _repeticionBloqueada(e, ahora);
   if (e is KeyUpEvent) {
     _abajo.remove(e.physicalKey);
     return false;
@@ -84,6 +85,30 @@ bool _teclaEmergencia(KeyEvent e) {
     return true;
   }
   return DetectorPanico.tragar(n);
+}
+
+/// Teclas que sí pueden repetirse al dejarlas apretadas: flechas, borrar,
+/// inicio/fin y + / − (cantidad en Ventas). Todas las demás (letras, números,
+/// Enter, espacio…) se bloquean: en una caja nunca se usa "dejar apretada una
+/// letra", y si una tecla se queda pegada (por el teclado o porque Windows
+/// perdió su "soltar") ya no llena los campos de letras ni repite Enter.
+/// El lector de código de barras no usa repeticiones: no se ve afectado.
+final _seRepiten = <LogicalKeyboardKey>{
+  LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowRight,
+  LogicalKeyboardKey.backspace, LogicalKeyboardKey.delete, LogicalKeyboardKey.home, LogicalKeyboardKey.end,
+  LogicalKeyboardKey.pageUp, LogicalKeyboardKey.pageDown,
+};
+DateTime? _ultimoAvisoRepeticion;
+
+bool _repeticionBloqueada(KeyRepeatEvent e, DateTime ahora) {
+  if (_seRepiten.contains(e.logicalKey)) return false;
+  if (esMasOMenos(e) != 0 && codigoVentasVacio()) return false; // + / − sostenidos en Ventas
+  final u = _ultimoAvisoRepeticion;
+  if (u == null || ahora.difference(u) > const Duration(seconds: 10)) {
+    _ultimoAvisoRepeticion = ahora;
+    unawaited(_registrarError('Tecla repetida bloqueada: ${e.logicalKey.keyLabel} (${e.physicalKey.debugName ?? e.physicalKey.usbHidUsage})'));
+  }
+  return true;
 }
 
 Future<void> _registrarError(String texto) async {
