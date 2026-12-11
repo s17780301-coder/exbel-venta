@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/db.dart';
+import '../../core/red/db_remota.dart';
 import '../../core/respaldo_nube.dart';
 import '../../core/formato.dart';
 import '../../core/tickets.dart';
@@ -111,8 +112,9 @@ class _CortePageState extends State<CortePage> {
     if (fondo == null || !mounted) return;
     final dif = await repos.caja.cerrarTurno(t.id, contado, fondoSiguienteCentavos: fondo);
     await respaldoAutomatico(repos.db);
-    // Copia también a la nube de exBel, sin esperar.
-    unawaited(RespaldoNube.instancia.subir(repos.db, forzar: true));
+    if (!mounted) return;
+    // Copia a la nube de exBel; se espera para que nadie apague a la mitad.
+    final errorNube = await _subirRespaldoNube();
     if (!mounted) return;
     final corte = await repos.caja.corteTurno(t.id);
     final pdf = await ticketCorte(corte, contadoCentavos: contado, fondoSiguienteCentavos: fondo);
@@ -122,7 +124,9 @@ class _CortePageState extends State<CortePage> {
       builder: (d) => AlertDialog(
         title: const Text('Turno cerrado'),
         content: Text('${dif == 0 ? 'La caja cuadra exacto.' : dif > 0 ? 'Sobran ${formatoPesos(dif)} en la caja.' : 'Faltan ${formatoPesos(-dif)} en la caja.'}\n\n'
-            'Retira ${formatoPesos(contado - fondo)} y deja ${formatoPesos(fondo)} de fondo para el siguiente turno.',
+            'Retira ${formatoPesos(contado - fondo)} y deja ${formatoPesos(fondo)} de fondo para el siguiente turno.'
+            '${errorNube == '' ? '' : '\n\n'}'
+            '${errorNube == '' ? '' : errorNube == null ? 'Respaldo guardado en la nube. Ya puedes apagar la computadora.' : 'No se pudo subir el respaldo a la nube ($errorNube). Queda guardado en esta computadora y se volverá a intentar al abrir.'}',
             style: const TextStyle(fontSize: 17)),
         actions: [
           OutlinedButton(
@@ -135,6 +139,34 @@ class _CortePageState extends State<CortePage> {
       ),
     );
     widget.alCerrarTurno();
+  }
+
+  /// Sube el respaldo a la nube con un aviso que no deja apagar a la mitad.
+  /// Regresa null si llegó, o el motivo si no se pudo.
+  Future<String?> _subirRespaldoNube() async {
+    if (repos.db is DatabaseRemota) return ''; // las cajas conectadas no respaldan
+    final tarea = RespaldoNube.instancia
+        .subir(repos.db, forzar: true)
+        .timeout(const Duration(minutes: 3), onTimeout: () => 'tardó demasiado');
+    unawaited(showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(children: [
+            SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)),
+            SizedBox(width: 20),
+            Expanded(
+                child: Text('Subiendo respaldo a la nube…\nNo apagues la computadora.',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+          ]),
+        ),
+      ),
+    ));
+    final r = await tarea;
+    if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    return r;
   }
 
   @override
