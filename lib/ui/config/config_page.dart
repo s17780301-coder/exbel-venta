@@ -33,7 +33,7 @@ import '../sesion.dart';
 import '../tema/tema.dart';
 import '../zoom.dart';
 
-const versionExBel = '0.18.4';
+const versionExBel = '0.18.5';
 
 /// Configuración de la tienda.
 class ConfigPage extends StatefulWidget {
@@ -944,7 +944,8 @@ class _BasculaState extends State<_Bascula> {
                 ),
                 ValueListenableBuilder<String>(
                   valueListenable: _lector.estado,
-                  builder: (_, e, __) => Text(e.isEmpty ? c.toString() : e,
+                  builder: (_, e, __) => Text(
+                      e.isEmpty ? '$c${_leyendo && _lector.metodo.value.isNotEmpty ? ' · lectura ${_lector.metodo.value}' : ''}' : e,
                       style: TextStyle(color: e.isEmpty ? ExColor.texto2 : ExColor.rojo)),
                 ),
               ]),

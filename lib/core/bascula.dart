@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'serie_windows.dart';
+
 /// Cómo habla la báscula por el puerto COM (USB o serial).
 class ConfigBascula {
   const ConfigBascula({required this.puerto, this.baudios = 9600, this.formato = '8N1', this.pedido = 'P'});
@@ -167,12 +169,29 @@ Future<List<(String, String)>> puertosCom() async {
 }
 
 /// Prueba puertos y configuraciones hasta que una báscula conteste.
+/// Primero directo con Windows (sin ventanas); si así no aparece, se prueba
+/// también con PowerShell como antes.
 Future<(ConfigBascula, String)?> buscarBascula(List<String> puertos, {void Function(String)? avance}) async {
   if (!Platform.isWindows || puertos.isEmpty) return null;
   final configs = configsComunes.map((c) => '${c.$1},${c.$2},${c.$3}').join(';');
+  try {
+    final t = await TareaSerie.iniciar(['buscar', puertos.join(';'), configs]);
+    final r = await _leerBusqueda(t.lineas, avance);
+    if (r != null) {
+      LectorBascula.instancia._modoPowershell = false;
+      return r;
+    }
+  } catch (_) {}
+  avance?.call('Probando con el método anterior…');
   final pr = await _correr(['buscar', puertos.join(';'), '0', configs, '', '$pid']);
+  final r = await _leerBusqueda(pr.stdout.transform(utf8.decoder).transform(const LineSplitter()), avance);
+  if (r != null) LectorBascula.instancia._modoPowershell = true;
+  return r;
+}
+
+Future<(ConfigBascula, String)?> _leerBusqueda(Stream<String> lineas, void Function(String)? avance) async {
   (ConfigBascula, String)? hallada;
-  await for (final l in pr.stdout.transform(utf8.decoder).transform(const LineSplitter())) {
+  await for (final l in lineas) {
     if (l.startsWith('T:')) {
       final x = l.substring(2).split('|');
       avance?.call('Probando ${x[0]} (${x[1].replaceAll(',', ' · ')})…');
@@ -192,49 +211,140 @@ Future<(ConfigBascula, String)?> buscarBascula(List<String> puertos, {void Funct
 }
 
 /// Lectura continua del peso mientras alguien lo necesita.
+///
+/// Lee directo con Windows (como los programas clásicos: sin abrir ninguna
+/// ventana, así no se le roba el foco al teclado). Si así no llega ningún
+/// peso pero con PowerShell sí, se queda con PowerShell el resto del día:
+/// la báscula nunca deja de funcionar por el cambio.
 class LectorBascula {
   LectorBascula._();
   static final instancia = LectorBascula._();
 
   final peso = ValueNotifier<double?>(null);
   final estado = ValueNotifier<String>('');
+
+  /// 'directo' o 'PowerShell' (se ve en Ajustes).
+  final metodo = ValueNotifier<String>('');
+
+  /// Se activa solo si el método directo no sirve con esta báscula.
+  bool _modoPowershell = false;
+
   Process? _proc;
+  TareaSerie? _tarea;
   ConfigBascula? _config;
   int _usuarios = 0;
+  int _sesion = 0;
   Timer? _apagar;
+  Timer? _vigia;
+  DateTime? _ultimaPrueba;
 
   /// Empieza a leer (o sigue leyendo). Llamar a [soltar] al terminar.
   Future<void> usar(ConfigBascula c) async {
     _usuarios++;
     _apagar?.cancel();
-    if (_proc != null && _config.toString() == c.toString()) return;
+    if ((_proc != null || _tarea != null) && _config.toString() == c.toString()) return;
     await _detener();
     if (!Platform.isWindows || !c.valida) return;
     _config = c;
     peso.value = null;
     estado.value = 'Conectando con la báscula…';
+    if (_modoPowershell) {
+      await _conPowershell(c, prueba: false);
+    } else {
+      await _directo(c);
+    }
+  }
+
+  void _linea(String l, ConfigBascula c, void Function() conPeso) {
+    if (l.startsWith('L:')) {
+      final v = leerPesoTexto(l.substring(2));
+      if (v != null) {
+        peso.value = v;
+        estado.value = '';
+        conPeso();
+      } else if (l.substring(2).trim().isEmpty) {
+        estado.value = 'La báscula no contesta';
+      }
+    } else if (l.startsWith('E:')) {
+      peso.value = null;
+      estado.value = l.contains('denied') || l.contains('denegado')
+          ? '${c.puerto} está ocupado por otro programa'
+          : 'No se pudo abrir ${c.puerto}';
+    }
+  }
+
+  Future<void> _directo(ConfigBascula c) async {
+    final sesion = ++_sesion;
     try {
-      final pr = await _correr(['leer', c.puerto, '${c.baudios}', c.formato, c.pedido, '$pid']);
-      _proc = pr;
-      pr.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((l) {
-        if (l.startsWith('L:')) {
-          final v = leerPesoTexto(l.substring(2));
-          if (v != null) {
-            peso.value = v;
-            estado.value = '';
-          } else if (l.substring(2).trim().isEmpty) {
-            estado.value = 'La báscula no contesta';
-          }
-        } else if (l.startsWith('E:')) {
-          peso.value = null;
-          estado.value = l.contains('denied') || l.contains('denegado')
-              ? '${c.puerto} está ocupado por otro programa'
-              : 'No se pudo abrir ${c.puerto}';
+      final t = await TareaSerie.iniciar(['leer', c.puerto, '${c.baudios}', c.formato, c.pedido]);
+      if (sesion != _sesion) {
+        unawaited(t.detener());
+        return;
+      }
+      _tarea = t;
+      metodo.value = 'directo';
+      var llegoPeso = false;
+      t.lineas.listen((l) => _linea(l, c, () => llegoPeso = true), onDone: () {
+        if (identical(_tarea, t)) _tarea = null;
+      });
+      // Si en 8 segundos no llega ningún peso, se prueba el método anterior.
+      _vigia?.cancel();
+      _vigia = Timer(const Duration(seconds: 8), () {
+        final u = _ultimaPrueba;
+        // Máximo una prueba cada 30 min (si la báscula está apagada no se
+        // abre PowerShell una y otra vez).
+        if (sesion == _sesion && !llegoPeso && !estado.value.contains('ocupado') &&
+            (u == null || DateTime.now().difference(u) > const Duration(minutes: 30))) {
+          _ultimaPrueba = DateTime.now();
+          unawaited(_probarPowershell(c, sesion));
         }
       });
+    } catch (_) {
+      if (sesion == _sesion) await _conPowershell(c, prueba: false);
+    }
+  }
+
+  /// El directo no dio peso: se prueba con PowerShell. Si PowerShell sí da
+  /// peso, se queda así; si tampoco (báscula apagada), se regresa al directo.
+  Future<void> _probarPowershell(ConfigBascula c, int sesion) async {
+    await _tarea?.detener();
+    _tarea = null;
+    await Future<void>.delayed(const Duration(milliseconds: 600)); // que se libere el puerto
+    if (sesion != _sesion) return;
+    await _conPowershell(c, prueba: true);
+  }
+
+  Future<void> _conPowershell(ConfigBascula c, {required bool prueba}) async {
+    final sesion = ++_sesion;
+    try {
+      final pr = await _correr(['leer', c.puerto, '${c.baudios}', c.formato, c.pedido, '$pid']);
+      if (sesion != _sesion) {
+        pr.kill();
+        return;
+      }
+      _proc = pr;
+      metodo.value = 'PowerShell';
+      var llegoPeso = false;
+      pr.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((l) => _linea(l, c, () {
+            llegoPeso = true;
+            _modoPowershell = true;
+          }));
       unawaited(pr.exitCode.then((_) {
         if (identical(_proc, pr)) _proc = null;
       }));
+      if (prueba) {
+        _vigia?.cancel();
+        _vigia = Timer(const Duration(seconds: 10), () {
+          if (sesion != _sesion || llegoPeso) return;
+          // Tampoco con PowerShell: la báscula está apagada o desconectada.
+          // Se regresa al directo (que no abre ventanas) a seguir intentando.
+          pr.kill();
+          _proc = null;
+          unawaited(Future<void>.delayed(const Duration(milliseconds: 600), () {
+            if (sesion == _sesion) return _directo(c);
+          }));
+        });
+      }
     } catch (_) {
       estado.value = 'No se pudo iniciar la lectura de la báscula';
     }
@@ -249,8 +359,13 @@ class LectorBascula {
   }
 
   Future<void> _detener() async {
+    _sesion++;
+    _vigia?.cancel();
     _proc?.kill();
     _proc = null;
+    final t = _tarea;
+    _tarea = null;
+    await t?.detener();
     _config = null;
   }
 }
